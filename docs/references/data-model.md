@@ -10,7 +10,7 @@ Index of the entities to model in the ERD. Each entity's attributes live on the 
 - `→ Entity` marks a foreign key. Use the index below to find an entity on another page.
 - *(code)* marks items defined in code, not stored as tables, but referenced by keys from tables.
 - *(view)* marks a SQL view: computed on read from other tables, never stored.
-- *(value object, stored as JSONB)* marks a shape stored inside another table's JSONB column, not as a table of its own.
+- *(value object, stored as JSONB)* marks a shape stored inside another table's JSONB column, not as a table of its own. Some value objects also appear in block files, such as rules and params.
 - When adding an entity, put it on the owning concept page, add it to the index, and add its foreign keys to the relationships diagram.
 
 ## Index
@@ -22,7 +22,7 @@ Index of the entities to model in the ERD. Each entity's attributes live on the 
 | Watchlists            | [market-data](../concepts/market-data.md#data-model)              | [Watchlist](../concepts/market-data.md#watchlist), [WatchlistItem](../concepts/market-data.md#watchlistitem)                                                                                                                                                                                                                                                                                                                                                                    |
 | Analytics             | [analytics](../concepts/analytics.md#data-model)                  | [Indicator](../concepts/analytics.md#indicator) *(code)*, [IndicatorResult](../concepts/analytics.md#indicatorresult)                                                                                                                                                                                                                                                                                                                                                           |
 | Research              | [analytics](../concepts/analytics.md#data-model)                  | [TickerResearch](../concepts/analytics.md#tickerresearch)                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Playbooks             | [playbooks](../concepts/playbooks.md#data-model)                  | [Structure](../concepts/playbooks.md#structure) *(code)*, [Edge](../concepts/playbooks.md#edge) *(code)*, [Addon](../concepts/playbooks.md#addon) *(code)*, [PlaybookPreset](../concepts/playbooks.md#playbookpreset) *(code)*, [Playbook](../concepts/playbooks.md#playbook), [PlaybookVersion](../concepts/playbooks.md#playbookversion), [ChecklistItem](../concepts/playbooks.md#checklistitem) *(value object)* |
+| Playbooks             | [playbooks](../concepts/playbooks.md#data-model)                  | [Structure](../concepts/playbooks.md#structure) *(code)*, [Edge](../concepts/playbooks.md#edge) *(code)*, [Addon](../concepts/playbooks.md#addon) *(code)*, [PlaybookPreset](../concepts/playbooks.md#playbookpreset) *(code)*, [Param](../concepts/playbooks.md#param) *(value object)*, [Selector](../concepts/playbooks.md#selector) *(value object)*, [BlockVersion](../concepts/playbooks.md#blockversion), [Playbook](../concepts/playbooks.md#playbook), [PlaybookVersion](../concepts/playbooks.md#playbookversion), [PlaybookVersionAddon](../concepts/playbooks.md#playbookversionaddon) |
 | Rules                 | [rule-engine](../concepts/rule-engine.md#data-model)              | [Rule](../concepts/rule-engine.md#rule) *(value object)*, [Field](../concepts/rule-engine.md#field) *(code)*                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Journal and trade log | [journal-and-trade-log](../concepts/journal-and-trade-log.md#data-model) | [Note](../concepts/journal-and-trade-log.md#note), [PositionNote](../concepts/journal-and-trade-log.md#positionnote), [NoteTicker](../concepts/journal-and-trade-log.md#noteticker), [NoteTag](../concepts/journal-and-trade-log.md#notetag), [TradePlan](../concepts/journal-and-trade-log.md#tradeplan), [Position](../concepts/journal-and-trade-log.md#position), [Execution](../concepts/journal-and-trade-log.md#execution), [ExecutionLeg](../concepts/journal-and-trade-log.md#executionleg), [TradeFeeling](../concepts/journal-and-trade-log.md#tradefeeling), [EntrySnapshot](../concepts/journal-and-trade-log.md#entrysnapshot), [RuleViolation](../concepts/journal-and-trade-log.md#ruleviolation), [position_summary](../concepts/journal-and-trade-log.md#position_summary) *(view)* |
 | Weekly review         | [weekly-review](../concepts/weekly-review.md#data-model)          | [WeeklyReview](../concepts/weekly-review.md#weeklyreview), [TradeGrade](../concepts/weekly-review.md#tradegrade), [PlaybookSuggestion](../concepts/weekly-review.md#playbooksuggestion)                                                                                                                                                                                                                                                                                                                                            |
@@ -46,6 +46,10 @@ erDiagram
   Watchlist ||--o{ WatchlistItem : contains
 
   Playbook ||--o{ PlaybookVersion : "versioned as"
+  BlockVersion ||--o{ PlaybookVersion : "structure of"
+  BlockVersion ||--o{ PlaybookVersion : "edge of"
+  PlaybookVersion ||--o{ PlaybookVersionAddon : uses
+  BlockVersion ||--o{ PlaybookVersionAddon : "add-on in"
 
   Note ||--o{ NoteTicker : mentions
   Note ||--o{ NoteTag : "tagged with"
@@ -61,6 +65,7 @@ erDiagram
   Execution ||--o{ EntrySnapshot : "captured at"
   ChainSnapshot |o--o{ EntrySnapshot : "captured from"
   Execution ||--o{ RuleViolation : "detected at"
+  BlockVersion |o--o{ RuleViolation : "rule from"
 
   WeeklyReview ||--o{ TradeGrade : grades
   Position ||--o{ TradeGrade : "graded in"
@@ -81,6 +86,7 @@ erDiagram
 
   Alert |o--o{ TriggerState : "watched by"
   Position |o--o{ TriggerState : "watched by"
+  BlockVersion |o--o{ TriggerState : "rule from"
   TriggerState |o--o{ AlertEvent : raises
   NewsArticle |o--o{ AlertEvent : about
   ScreenerRun |o--o| AlertEvent : batches

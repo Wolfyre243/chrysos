@@ -40,6 +40,8 @@ Architecture decision records: why the design is the way it is.
 - [0005: Triggers fire when they become true, with a cooldown](adr/0005-triggers-fire-on-becoming-true.md)
 - [0006: Per-leg checks use summary fields on the trade](adr/0006-per-leg-checks-use-trade-summary-fields.md)
 - [0007: Rules don't do arithmetic](adr/0007-rules-dont-do-arithmetic.md)
+- [0008: Expiry slots and the expiry operand](adr/0008-expiry-slots-and-the-expiry-operand.md)
+- [0009: Playbook versions point at immutable block versions and hold only param values](adr/0009-playbook-versions-point-at-immutable-block-versions.md)
 
 ## Other
 

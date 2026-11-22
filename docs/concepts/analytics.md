@@ -12,11 +12,13 @@ Every indicator or calculator is a plugin registered in code. Once registered, i
 | `version`    | Bumped whenever the formula changes                                                                       |
 | `scope`      | `stock`, `option` or `spread` (may be dropped; see [OQ-003](../open-questions.md#oq-003)) |
 | `requires`   | Data needed, from the shared set: `quote`, `price_history`, `earnings`, `fundamentals`, `chain`           |
-| `args`       | Argument schema, such as the two legs forward factor compares                                             |
-| `output`     | `scalar`, `per_strike_series` or `term_curve`                                                             |
+| `args_schema` | Each argument's name and type, such as the two legs forward factor compares. A rule passes values for them as the indicator operand's `args` |
+| `output_type` | `scalar`, `per_strike_series` or `term_curve`                                                             |
 | `scalars`    | For non-scalar outputs, the named scalar values rules can use, such as GEX's `call_wall`                  |
 
 The output type selects the visualisation on the ticker page. Scalar outputs, and the named scalars of other outputs, can be used in rules. "Params" is never used for indicator arguments; it only means [playbook parameters](rule-engine.md#thresholds-and-params). Snapshots store the indicator version, so historical values are only compared within the same formula version. New stock or option indicators can be added without changes elsewhere.
+
+> Open: see [OQ-008](../open-questions.md#oq-008)
 
 ## Starter indicators
 

@@ -44,7 +44,7 @@ An alert is a user's standing watch: a scope, a cooldown, and a [rule set](rule-
 ```
 
 - The scope decides what each rule is checked against: one ticker, every ticker in a watchlist, the user's open positions, or all.
-- An alert has no playbook, so its rules use literals only: no params and no leg slots.
+- An alert has no playbook, so its rules use literals only: no params and no slots.
 - Switching the alert off (`is_enabled`) stops all its rules; disabling one rule stops only that trigger.
 
 ## Triggers
@@ -58,6 +58,8 @@ Management triggers (a playbook's management rules, checked against each open po
 - A trigger that goes false during its cooldown fires on the first true check after the cooldown ends.
 - The cooldown belongs to whatever raises the event, never to the rule: an alert's `cooldown_seconds`, or for management triggers the system-wide `management_trigger_cooldown` [setting](../references/data-model.md#appsetting), one day by default.
 - Alert events report changes. Whether a rule is still true is shown as current rule status, on the position page and in session digests.
+
+A management rule can carry a [management action](playbooks.md#management-actions), such as rolling the front expiry. Its alert event then shows the action, and opening it pre-fills the trade log; Chrysos never places the order. Alert rules have no actions.
 
 Each trigger keeps one [TriggerState](#triggerstate) row per subject, recording whether it is armed (ready to fire). Its last firing time isn't stored; it is the latest alert event raised from that row.
 
@@ -94,13 +96,14 @@ A user's standing watch. Private to its owner.
 ### TriggerState
 One trigger watching one subject: a rule of an alert, or a management rule of an open position, checked against one ticker or one position. Replaces the old `AlertRule.last_triggered_at`, which couldn't track an alert scoped to many tickers.
 - `id`
-- `alert_id` → Alert (nullable; null for a position's management triggers, whose rules come from the playbook version the position was entered under)
+- `alert_id` → Alert (nullable; set for an alert's triggers)
 - `position_id` → Position (nullable; set when the subject is a position)
 - `symbol` → Ticker (nullable; set when the subject is a ticker)
-- `rule_key` (the rule's key in the alert, or its ref in the position's playbook version)
+- `block_version_id` → BlockVersion (nullable; set for a position's management triggers: the block version the management rule comes from, one of those the position's playbook version uses)
+- `rule_key` (the rule's key in the alert, or in the block version)
 - `armed` (true when created, false once it fires, true again after a false result)
 
-Exactly one of `position_id` and `symbol` is set, and a row without an `alert_id` has a `position_id`. Unique on (`alert_id`, `position_id`, `symbol`, `rule_key`), with nulls treated as equal (`NULLS NOT DISTINCT`). The last firing time is derived from the latest AlertEvent pointing at the row.
+A row is one of two shapes, enforced by a check constraint: an alert trigger has `alert_id` and exactly one of `position_id` and `symbol`, with no `block_version_id`; a management trigger has `position_id` and `block_version_id`, with no `alert_id` or `symbol`. Unique on (`alert_id`, `position_id`, `symbol`, `block_version_id`, `rule_key`), with nulls treated as equal (`NULLS NOT DISTINCT`). The last firing time is derived from the latest AlertEvent pointing at the row.
 
 ### AlertEvent
 One thing the user is told about.
@@ -111,7 +114,7 @@ One thing the user is told about.
 - `trigger_state_id` → TriggerState (nullable; set for alert and management_trigger events, and through it the alert or position and the rule that fired)
 - `article_id` → NewsArticle (nullable)
 - `screener_run_id` → ScreenerRun (nullable; one batched event per run)
-- `payload` (JSONB)
+- `payload` (JSONB; a management trigger's action isn't copied here, it is read from the rule through `trigger_state_id`)
 - `triggered_at`
 
 ### NotificationDelivery
@@ -124,16 +127,7 @@ One thing the user is told about.
 - `sent_at`
 - `error`
 
-## Alternative: a RuleSet table
-
-A viable alternative to TriggerState's owner column, to weigh together with the [playbook design](playbooks.md#open-questions): rule sets become a table of their own, and every owner points at one.
-
-- `Alert`, `Screener` (custom rules) and `PlaybookVersion` (entry, sizing and management rules) each reference `RuleSet` rows holding the rules.
-- Trigger state is then keyed by rule set, rule key and subject, so it no longer names each kind of owner; a position's management triggers point at the rule set of the version it was entered under.
-- `RuleViolation` could point at a rule set and rule key the same way, instead of a ref string.
-- It isn't adopted yet because it changes how playbook versions store rules. If the playbook design moves to rule set rows, `TriggerState.alert_id` becomes a `rule_set_id`.
-
-Owners can't instead hold a single `trigger_id` pointing at their state: each alert has one trigger state per rule per ticker in scope, and each position one per management rule, so the foreign key has to sit on TriggerState.
+Owners can't instead hold a single `trigger_id` pointing at their state: each alert has one trigger state per rule per ticker in scope, and each position one per management rule, so the foreign key has to sit on TriggerState. A separate `RuleSet` table that every owner points at was considered and not adopted: playbook rules live in [block versions](playbooks.md#block-versions), and an alert's rules belong to the alert alone ([ADR 0009](../adr/0009-playbook-versions-point-at-immutable-block-versions.md)).
 
 ## Related
 

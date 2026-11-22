@@ -90,7 +90,7 @@ Row within a chain snapshot. Partition by date.
 - `snapshot_id` → ChainSnapshot
 - `expiry`
 - `strike`
-- `right` (call, put)
+- `option_type` (call, put)
 - `contract_symbol` (OCC)
 - `bid`, `ask`, `last`
 - `volume`

@@ -15,7 +15,7 @@ Structural playbook changes were queued as `PlaybookChangeProposal` rows and app
 - No forks and no follow links. A user who wants other settings builds their own playbook from the same preset.
 - A public playbook can have one public screener, owned by the playbook's owner, whose hits are shared and posted to the Discord server. Stage 2 chain fetches are cached across all screeners.
 - Open positions are managed under the playbook version they were entered under. This keeps trades in progress safe from edits without a queue.
-- `PlaybookChangeProposal` is removed. Every save applies immediately as one version, which stores a diff (`source`, `changes`, `note`). An unreferenced latest version is amended in place. Block updates from deploys apply automatically, batched into one version per playbook per deploy, and orphaned overrides are flagged.
+- `PlaybookChangeProposal` is removed. Every save applies immediately as one version, which records its `source` and `note`; what changed is computed against the previous version. An unreferenced latest version is amended in place. Block updates from deploys apply automatically, batched into one version per playbook per deploy. (Amended by [ADR 0009](0009-playbook-versions-point-at-immutable-block-versions.md): versions no longer store a `changes` diff or overrides, and orphaned param values are flagged instead.)
 - Self-analytics and model findings become `PlaybookSuggestion` rows shown in the weekly review, built only from the reviewing user's own trades. The user acts on them by hand; there is no apply action.
 
 ## Consequences

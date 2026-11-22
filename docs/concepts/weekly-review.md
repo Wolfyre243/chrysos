@@ -9,7 +9,7 @@ Scheduled, mostly generated, and about 15 minutes long. The review is private, s
 - Shows results and rule adherence by playbook, structure and edge.
 - The user grades each closed trade's process from A to F. Grades are crossed with outcome: a good process with a loss counts as variance, and a bad process with a win is flagged hardest.
 - Checks open positions against their plans and takes a short reflection.
-- Lists what changed this week in the playbooks the user trades: their own edits, owner edits to public playbooks they use, and `block_update` versions from deploys, plus any orphaned overrides (see [playbooks](playbooks.md#parameters-and-changes)).
+- Lists what changed this week in the playbooks the user trades: their own edits, owner edits to public playbooks they use, and `block_update` versions from deploys, plus any orphaned param values (see [playbooks](playbooks.md#versions-and-changes)).
 - Shows suggestions from self-analytics and models. The user reads them and makes any playbook change by hand; there is no apply button.
 - Ends with one commitment that the next review checks.
 
@@ -78,4 +78,4 @@ A finding about a playbook, shown in a review. Private to the user whose trades 
 ## Related
 
 - [Journal and trade log](journal-and-trade-log.md), the data the review reads
-- [Playbooks](playbooks.md#parameters-and-changes) for versions, block updates and orphaned overrides shown in the review
+- [Playbooks](playbooks.md#versions-and-changes) for versions, block updates and orphaned param values shown in the review

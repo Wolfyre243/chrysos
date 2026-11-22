@@ -1,14 +1,34 @@
 # Glossary
 
-**Playbook version**: a snapshot of a playbook written by one save. Positions record the version they were entered under and are managed under it until they close. See [playbooks](../concepts/playbooks.md#parameters-and-changes).
+**Playbook version**: one saved state of a playbook: the version of each block it uses and the param values set on it. Positions record the version they were entered under and are managed under it until they close. See [playbooks](../concepts/playbooks.md#versions-and-changes).
 
 **Public playbook**: a playbook its owner has shared with all users. Anyone can journal trades against it; only the owner edits it. The trades made with it stay private. See [playbooks](../concepts/playbooks.md#public-playbooks).
 
 **Public screener**: the one screener a public playbook may have, run by the playbook's owner. Its hits are shared and posted to the Discord server. See [screener](../concepts/screener.md#public-and-private-screeners).
 
-**Block update**: a playbook version written automatically when a deploy bumps the version of a structure, edge or add-on the playbook uses. One per playbook per deploy.
+**Block update**: a playbook version written automatically when a deploy bumps the version of a structure, edge or add-on the playbook uses. One per playbook per deploy. Screeners pick it up on their next run; open positions stay on the version they were entered under.
 
-**Orphaned override**: a user override whose rule a block update removed or renamed. Kept and flagged, never dropped silently.
+**Orphaned param value**: a value set on a playbook for a param that a block update removed or renamed. Kept and flagged, never dropped silently. Avoid: *orphaned override* (there are no overrides).
+
+**Block**: one of the parts a playbook is put together from: a structure, an edge or an add-on. Blocks are defined and versioned in code; users combine them but don't create them. See [playbooks](../concepts/playbooks.md#building-blocks).
+
+**Block version**: one released version of a block. Recorded once when it is first deployed and never changed afterwards, so playbook versions entered under it keep reading it after newer versions ship.
+
+**Structure**: the block that says what is traded: the legs, the expiries and strikes they share, and the maths of the whole trade (P&L, max loss, what a roll means). Calendar, vertical, iron condor and plain stock are structures.
+
+**Edge**: the block that says why a trade is taken, meaning the mispricing or event being bet on, such as forward factor or earnings IV crush. It brings the selectors, the params and the rules. A playbook has exactly one.
+
+**Add-on**: a block of rules that applies across edges, such as a liquidity baseline or a sizing limit. It never picks legs. Avoid: *plugin*, *extension*.
+
+**Leg**: one instrument in a structure, bought or sold in a fixed ratio to the others. A stock leg is shares of the underlying; an option leg is a call or a put on one expiry slot and one strike slot. Avoid: *right* (say *option type*).
+
+**Expiry slot**: a named expiration in a structure that one or more legs sit on, such as a calendar's `front` and `back`. Rules about expiries name the expiry slot rather than a leg, so the same rule works on every structure with those slots.
+
+**Strike slot**: a named strike price in a structure that one or more legs share, such as a vertical's short and long strike.
+
+**Selector**: how an edge picks the value of one slot when a trade is proposed, such as the expiry nearest 30 days out or the at-the-money strike. Fast entry, the screener and backtests all pick legs with the same selectors.
+
+**Param**: a named setting a block declares, such as the minimum forward factor, whose value each playbook version sets. Rules and selectors read params instead of holding the number. Avoid: *argument* (what an indicator or selector takes).
 
 **Note**: markdown text the trader writes, either a thesis or a journal note. Private to its author. See [journal and trade log](../concepts/journal-and-trade-log.md#notes). Avoid: *hunch*, *idea*, *research note*.
 
@@ -28,15 +48,17 @@
 
 **Rule**: a named condition with one purpose, such as one of a playbook's entry, sizing or management rules, one of a screener's custom rules, or one of an alert's rules. Avoid: *criteria*, *filter*, *check*.
 
-**Disabled rule**: a rule the user has switched off. It stays in its playbook and version history but is skipped during evaluation. See [ADR 0002](../adr/0002-rules-without-severity.md).
+**Disabled rule**: a rule whose `enabled` flag is off. It stays in its rule set but is skipped during evaluation. Users switch off their own alert rules and screener custom rules; a playbook's rules come from its blocks and can't be switched off per playbook, though a block can ship a rule disabled to park it. See [ADR 0002](../adr/0002-rules-without-severity.md).
 
 **Unknown result**: what a comparison gives when a value couldn't be found, such as after a failed chain fetch. It is neither true nor false, and differs from a value that doesn't exist, such as an earnings date that hasn't been announced. See [rule engine](../concepts/rule-engine.md).
 
-**Rule set**: the rules one owner keeps for one purpose, such as a playbook version's entry rules, a screener's custom rules or an alert's rules. There are no standalone rules outside a rule set.
+**Rule set**: the rules one owner keeps for one purpose, such as a block's entry rules, a screener's custom rules or an alert's rules. A playbook's rules are those of its blocks. There are no standalone rules outside a rule set.
 
 **Requirement**: a rule read together with the rest of its rule set, all of which must be true. The screener and soft enforcement read rules this way. The feature decides how a rule is read; the rule itself only states a fact.
 
 **Trigger**: a rule read on its own, whose true result makes Chrysos act, such as a management rule raising an alert event. Management triggers and alerts read rules this way.
+
+**Management action**: what a management rule says to do when it fires, such as close the position or roll the front expiry. Shown on the alert event and used to pre-fill the trade log; Chrysos never places the order. A management rule without one is a plain reminder.
 
 **Custom rule**: a screener's own rule, added to its playbook's entry rules to narrow that screener's results. Never read by soft enforcement or management triggers. Avoid: *add-on*, *extra rule*, *filter*.
 

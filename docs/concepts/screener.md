@@ -26,10 +26,10 @@ A screener's visibility follows its playbook:
 
 ## Custom rules
 
-A screener reads its rules from its playbook: each run evaluates the entry rules of the playbook's current version and records that version. On top of them, a screener can have its own custom rules:
+A screener reads its rules from its playbook: each run evaluates the entry rules of the blocks the playbook's current version uses, and records that version. A screener has no version of its own, so it picks up edits and [block updates](playbooks.md#block-updates) on its next run. On top of them, a screener can have its own custom rules:
 
 - They are combined with the playbook's entry rules using `and`, so they can only narrow the results, never loosen them. A user who wants looser settings builds their own playbook from the same preset.
-- They can do anything an entry rule can, including reading the playbook's leg slots, and are staged automatically like every other rule.
+- They can do anything an entry rule can, including reading the slots of the playbook's structure, and are staged automatically like every other rule.
 - They use literals only. The screener owns its numbers instead of borrowing the playbook's params, so it doesn't change when the playbook's owner edits them.
 - They only affect that screener's results. Soft enforcement and management triggers never read them, so entering a trade the custom rules would have screened out isn't a violation.
 - Custom rules aren't [add-ons](playbooks.md#add-ons): an add-on is a playbook block, and a screener can't attach one.

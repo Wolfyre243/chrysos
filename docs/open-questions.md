@@ -4,7 +4,7 @@ Single source of truth for deferred decisions and unresolved questions.
 Only **live** questions are kept here. Never reuse IDs; Pick the next number above the highest ever used
 (see `Last ID used`), even after entries are removed.
 
-**Last ID used:** OQ-007
+**Last ID used:** OQ-008
 
 ## Index
 
@@ -17,6 +17,7 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 | [OQ-005](#oq-005) | Where does soft enforcement record an unknown result?            | journal     | open   | Before soft enforcement and `RuleViolation` are built |
 | [OQ-006](#oq-006) | Does moomoo OpenD meet Chrysos's data needs?                     | market-data | open   | Before OpenD replaces yfinance in Phase 1          |
 | [OQ-007](#oq-007) | Which news sources replace Reuters, and what is the final list?  | news        | open   | Before news is built in Phase 1                    |
+| [OQ-008](#oq-008) | What happens to saved rules when an indicator's args change?    | rule-engine | open   | Before the rule engine is implemented              |
 
 ---
 
@@ -113,4 +114,17 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Why deferred:** News is Phase 1.
 - **Revisit when:** Before news is built in Phase 1.
 - **Options considered:** none yet
+- **Proposed ADR:** _none yet_
+
+<a id="oq-008"></a>
+
+### OQ-008: What happens to saved rules when an indicator's args change?
+
+- **Status:** open
+- **Raised:** 2026-11-20
+- **Area:** [rule-engine](concepts/rule-engine.md#validation), [analytics](concepts/analytics.md#indicator-registry), [ADR 0003](adr/0003-rules-dont-pin-indicator-versions.md)
+- **Context:** Rules don't pin indicator versions (ADR 0003), so a new version that renames, adds or removes an arg in its `args_schema` leaves saved rules that no longer match it. Block rules, which are all of a playbook's rules, are checked at startup, including those of old block versions that open positions still use and can't simply be edited. Screener custom rules and alert rules are only checked when saved.
+- **Why deferred:** No indicators or saved rules exist yet. It only matters once a shipped indicator's args change.
+- **Revisit when:** Before the rule engine is implemented.
+- **Options considered:** A) Args are never changed in a breaking way: an incompatible change ships as a new indicator id, like rule keys. B) Only additive changes, and every new arg has a default. C) The deploy that changes the args migrates saved rules, including old block versions. D) Every saved rule is checked at startup, and a rule that no longer matches evaluates as unknown and its owner is told.
 - **Proposed ADR:** _none yet_

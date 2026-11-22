@@ -10,7 +10,7 @@ Every rule carried a `severity` (info, warning, critical), but no feature acted 
 ## Decision
 
 - Drop `severity`. Every entry, sizing and screener rule is a plain requirement: it passes or it fails.
-- A user who doesn't want a rule applied disables it rather than removing it. A disabled rule stays in its playbook, version history and diffs, but evaluation skips it, so it can be switched back on without rewriting it.
+- A user who doesn't want a rule applied disables it rather than removing it. A disabled rule stays in its playbook, version history and diffs, but evaluation skips it, so it can be switched back on without rewriting it. (Amended by [ADR 0009](0009-playbook-versions-point-at-immutable-block-versions.md): playbook rules come from their blocks and can't be disabled per playbook. Users disable their own alert rules and screener custom rules; a block can ship a rule disabled.)
 
 ## Considered options
 

@@ -18,7 +18,7 @@ Markdown notes the trader writes, from a trade idea jotted down while watching t
 
 Every trade can get a written plan before entry, and the trader's thinking is recorded as the trade plays out.
 
-- Plan: choose a playbook (one of your own or any [public playbook](playbooks.md#public-playbooks)), state why you're entering now, answer the checklist, and set size, max loss, target and planned exit. Linking a thesis, or writing a new one from the plan, is optional so entry stays quick. A plan is complete once its checklist is answered.
+- Plan: choose a playbook (one of your own or any [public playbook](playbooks.md#public-playbooks)), state why you're entering now, and set size, max loss, target and planned exit. Linking a thesis, or writing a new one from the plan, is optional so entry stays quick. A plan is complete once why now, size, max loss and planned exit are filled in.
 - Journal notes: see [notes](#notes).
 - Feelings: at each fill (open, adjust, roll, close), the trader can record how they felt: an emotion from a fixed list, an intensity from 1 to 5 and an optional comment. A fill can have several (anxious and FOMO at once). Feelings are only recorded at fills, so self-analytics can compare them with what each fill led to.
 
@@ -38,7 +38,7 @@ The record of what actually happened in each trade. Reviews, alerts and models r
 
 Chrysos always records violations, at the fill where each is detected:
 
-- No plan and incomplete checklist: at the first open.
+- No plan: at the first open.
 - Failed entry rules and sizing breach: at an open or adjustment.
 - Off-plan exit: at the close. An option that expires is entered as a close at zero.
 
@@ -80,7 +80,6 @@ The hashtags in a note, rebuilt from its body on every save. Primary key (`note_
 - `id`
 - `position_id` → Position (one-to-one)
 - `entry_reason` (why enter now)
-- `checklist_answers` (JSONB)
 - `planned_size`
 - `max_loss`
 - `profit_target`
@@ -109,7 +108,7 @@ One leg of a fill. The contract is described on the leg itself; there is no cont
 - `instrument_type` (stock, option)
 - `expiry` (options only)
 - `strike` (options only)
-- `right` (options only)
+- `option_type` (options only: call, put)
 - `side` (buy, sell)
 - `position_effect` (open, close)
 - `quantity`
@@ -139,8 +138,9 @@ Indicator values captured at an execution.
 Always recorded, regardless of the enforcement toggle. Checked against the playbook version of the execution's position; `created_at` is when it was detected.
 - `id`
 - `execution_id` → Execution
-- `rule_ref` (ref of the rule or checklist item, `<owner>/<key>`, such as `edge:forward_factor/ff_above_min`; see [rules and rule sets](rule-engine.md#rules-and-rule-sets))
-- `violation_type` (no_plan, incomplete_checklist, entry_rule_failed, off_plan_exit, sizing_breach)
+- `violation_type` (no_plan, entry_rule_failed, sizing_breach, off_plan_exit)
+- `block_version_id` → BlockVersion (nullable; the block version the broken rule comes from, one of those the position's playbook version uses; null for no_plan and off_plan_exit, which aren't rules)
+- `rule_key` (nullable; set together with `block_version_id`; see [rules and rule sets](rule-engine.md#rules-and-rule-sets))
 - `expected` (JSONB)
 - `actual` (JSONB)
 - `acknowledged` (bool)
@@ -148,19 +148,19 @@ Always recorded, regardless of the enforcement toggle. Checked against the playb
 ### position_summary
 *(view)* One row per position, computed on read from its executions, legs, plan and playbook version. Nothing in it is stored.
 - `position_id`
-- `playbook_id`, `structure_key`, `edge_key` (from the playbook version, for grouping)
+- `playbook_id`, `structure_key`, `edge_key` (from the playbook version and its block versions, for grouping)
 - `status` (planned, open, closed, cancelled)
 - `opened_at` (first execution)
 - `closed_at` (last execution, once closed)
 - `realized_pnl`
 - `fees_total`
 - `is_planned` (the plan was created before the first execution)
-- `is_plan_complete` (every checklist item is answered)
+- `is_plan_complete` (the plan's entry reason, planned size, max loss and planned exit are all filled in)
 
 Each execution's net amount (debit negative, credit positive) is computed the same way: the sum over its legs of quantity × price × multiplier, signed by side.
 
 ## Related
 
-- [Playbooks](playbooks.md) for the checklist, entry and sizing rules checked here
+- [Playbooks](playbooks.md) for the entry and sizing rules checked here
 - [Weekly review](weekly-review.md), which grades closed trades
 - [Analytics](analytics.md) for the ticker page and research files

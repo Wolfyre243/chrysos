@@ -8,7 +8,7 @@ The rough outline and plan for Chrysos, split into phases.
 - Data layer (rate limiter, cache, end-of-day chain snapshots)
   - At this point in time, we will use yfinance as the primary `MarketDataProvider` while we continue experimenting with MooMoo's OpenD and enable it in Phase 1.
 - Analytics registry with the starter set (forward factor, term structure, expected move, GEX, etc.)
-- Rule engine and playbooks (structures, edges, add-ons, presets, parameters, user overrides, versioning with version history, public playbooks)
+- Rule engine and playbooks (structures, edges, add-ons and presets as code, block versions, param values, management actions, versioning with version history, public playbooks)
 - Journal and trade log (notes with ticker mentions and hashtags, plans, feelings, positions, executions, entry snapshots, soft enforcement, violations)
 - Ticker page (chart with trade markers and GEX levels, analytics panels)
 - Weekly review (with suggestions from self-analytics)
@@ -30,7 +30,8 @@ The data layer here should be done quick to prototype the entire system, but kep
 - In-app notifications for private alert events: management triggers, screener hits, digests, review and position reminders, users' own alerts and news on held tickers or private watchlists
 - Per-user notification settings (which alert events each user receives and where). Not designed yet; Discord stays the group feed for public alert events.
 - More ways for a trigger to fire: on every evaluation while true, at most once a day, or once only (see [ADR 0005](adr/0005-triggers-fire-on-becoming-true.md))
-- Playbook extras, if the simple model falls short: one-click apply for suggestions, following a public playbook with personal overrides, and an optional cooling-off period before structural edits apply
+- Pre-trade checklist: questions a playbook asks before entry, answered in the trade plan (removed from the MVP, see [ADR 0009](adr/0009-playbook-versions-point-at-immutable-block-versions.md))
+- Playbook extras, if the simple model falls short: one-click apply for suggestions, user rules (rules a playbook's owner adds without a deploy), following a public playbook with personal overrides, and an optional cooling-off period before structural edits apply
 - Fundamentals indicators (P/E) and the health score, once a fundamentals source is confirmed
 - Research files (a business summary per ticker, shown with the notes that mention it)
 - Per-user setting to require a linked thesis before entering a trade
