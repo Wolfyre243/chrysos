@@ -5,7 +5,7 @@ The rough outline and plan for Chrysos, split into phases.
 ## Phase 0 (MVP)
 
 - Auth (two users, CLI-seeded, session login and logout)
-- Data layer (rate limiter, cache, end-of-day chain snapshots)
+- Data layer (rate limiter, cache)
   - At this point in time, we will use yfinance as the primary `MarketDataProvider` while we continue experimenting with MooMoo's OpenD and enable it in Phase 1.
 - Analytics registry with the starter set (forward factor, term structure, expected move, GEX, etc.)
 - Rule engine and playbooks (structures, edges, add-ons and presets as code, block versions, param values, management actions, versioning with version history, public playbooks)
@@ -21,24 +21,60 @@ The data layer here should be done quick to prototype the entire system, but kep
 - News (configurable sources, ticker tagging, session digests read in the app, Discord alerts for high-importance public news, news markers on the ticker page)
 - Preserve historical data
   - Once the integration of MooMoo's OpenD is ready, start storing data for future needs
+- Alerts and management triggers (public alert events to the shared Discord server; private ones are recorded and shown in the app)
+- In-app notifications for private alert events: management triggers, screener hits, digests, review and position reminders, users' own alerts and news on held tickers or private watchlists
+
+## Phase 2
+
 - Backtesting
   - Run playbooks against historical data and sweep their named parameters (and swap edges or structures) to find the best configuration for each.
-- Alerts and management triggers (public alert events to the shared Discord server; private ones are recorded and shown in the app)
+- Quant foundations
+  - Validation: walk-forward splits, bootstrap confidence intervals, etc.
+  - Performance statistics: Sharpe, Sortino, max drawdown, Calmar, profit factor, expectancy in R-multiples, MAE/MFE.
+  - Statistical indicators with a lookback `window`: z-score, percentile, rolling beta and correlation, and the realized-volatility family (close-to-close, Parkinson, Garman-Klass, Yang-Zhang, EWMA).
+  - Indicator research report: for any registered indicator, forward-return relationship, information coefficient and quantile spreads.
+  - Greek P&L attribution
+  - Daily portfolio snapshot: net greeks, exposure, drawdown and account equity.
+  - Shadow portfolio: every screener hit paper-traded per playbook version, for out-of-sample results beyond the few real trades.
+- Per-user notification settings (which alert events each user receives and where). Not designed yet; Discord stays the group feed for public alert events.
+- Import/export trade records via `.csv` files for versatility across brokers, and for faster entry of trade records.
+
+## Phase 3 (planned)
+
+More advanced quant work, building on Phase 2's backtesting and statistics.
+
+> Items listed below are loose, vague and still subject to change, as they are early concepts.
+
+- Advanced validation: purged k-fold with embargo, combinatorial purged cross-validation, probability of backtest overfitting, and multiple-testing corrections (White's Reality Check, Benjamini-Hochberg).
+- Regime tagging at entry (volatility regime, VIX term structure, trend versus range, optionally a hidden Markov model), and performance broken down by regime.
+- Factor and beta attribution: regress returns on SPY and style factors to separate edge from market or short-volatility exposure.
+- Forecasting models: GARCH and HAR-RV volatility forecasts feeding the variance risk premium.
+- Volatility surface work: SVI or SABR fits, skew metrics (risk reversal, butterfly), arbitrage checks, model-free implied variance, vanna and charm exposure, and implied correlation.
+- Composite scores: weighted z-scored indicators that rank screener hits, while rules only gate. Needs a `universe` indicator scope for cross-sectional rank and percentile.
+- Portfolio-level rules (net vega, positions per sector) through a `portfolio` operand, and sizing that computes a size: fractional Kelly, volatility targeting, CVaR.
+- Portfolio risk: stress tests, historical VaR and expected shortfall, and position correlation.
+- Multi-underlying legs or a basket structure, enabling pairs and statistical arbitrage (cointegration, OU half-life, Kalman hedge ratio, Hurst exponent), beta-hedged trades and dispersion.
+- Strategy lifecycle (idea, backtest, paper, live, retired) with alpha-decay monitoring that compares live results with the backtest distribution.
+- Auto-generated strategy tear sheet: equity curve, drawdown, monthly returns, rolling Sharpe, greek attribution, regime split, parameter heatmap and overfitting statistics.
+- Event studies on earnings: implied move against the distribution of realized moves, per ticker.
+- LLM sentiment stored as a time series and tested as a factor like any other indicator.
+- Machine-learning extensions: triple-barrier labels and meta-labeling (see Future Plans for models on trades and market history).
 
 ## Future Plans
 
-- In-app notifications for private alert events: management triggers, screener hits, digests, review and position reminders, users' own alerts and news on held tickers or private watchlists
-- Per-user notification settings (which alert events each user receives and where). Not designed yet; Discord stays the group feed for public alert events.
 - More ways for a trigger to fire: on every evaluation while true, at most once a day, or once only (see [ADR 0005](adr/0005-triggers-fire-on-becoming-true.md))
 - Pre-trade checklist: questions a playbook asks before entry, answered in the trade plan (removed from the MVP, see [ADR 0009](adr/0009-playbook-versions-point-at-immutable-block-versions.md))
 - Playbook extras, if the simple model falls short: one-click apply for suggestions, user rules (rules a playbook's owner adds without a deploy), following a public playbook with personal overrides, and an optional cooling-off period before structural edits apply
 - Fundamentals indicators (P/E) and the health score, once a fundamentals source is confirmed
 - Research files (a business summary per ticker, shown with the notes that mention it)
 - Per-user setting to require a linked thesis before entering a trade
-- Earnings analysis
+- Earnings analysis, with an earnings calendar showing implied move and open-interest-heavy contracts
 - Models on the user's trades and on stored market history
-- SEC filing parser that reads specific filing sections into structured data
+- SEC filing parser that reads specific filing sections into structured data, plus insider trades (Form 4), 13F holdings and Congress trades from public filings
 - Automatic fill import from moomoo, with unplanned-trade detection
-- Parsing pasted moomoo order confirmations for faster entry
 - Sharing watchlists with specific users
-- More indicators: IV rank and percentile once history exists, skew
+- More indicators: IV rank and percentile once history exists, skew, vanna, charm and delta exposure alongside GEX, IV term structure and ATM IV by expiry, open interest and volume changes between daily snapshots, seasonality, and a technical-pattern and market-breadth panel
+- Volatility radar that ranks the watchlist by IV anomaly
+- Short interest (FINRA) and economic calendar
+- Ticker page confluence view: flow, GEX and IV in one place
+- AI analyst: an LLM that answers questions over Chrysos's own data (positions, snapshots, indicators), within the LLM budget
