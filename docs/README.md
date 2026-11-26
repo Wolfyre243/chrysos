@@ -9,7 +9,9 @@ How Chrysos works and why.
 - [Users and access](concepts/users-and-access.md): CLI-created users, sessions, what is private, public or shared
 - [Playbooks](concepts/playbooks.md): structures, edges, add-ons, presets, parameters, versioning and public playbooks
 - [Rule engine](concepts/rule-engine.md): fields, indicators, operands, conditions, rules and rule sets, and how features read results
-- [Market data](concepts/market-data.md): caching, rate limiting, chain snapshots and watchlists
+- [Market data](concepts/market-data.md): the `MarketData` service and clock, providers and capabilities, caching, history (chain snapshots and daily bars), reference data and corporate actions
+- [Watchlists](concepts/watchlists.md): public or private ticker groups that decide snapshot and news coverage
+- [Backtesting](concepts/backtesting.md): replaying history through the live logic (early concept, Phase 2)
 - [Analytics](concepts/analytics.md): indicator registry, fundamentals, health score, research files, earnings analysis, ticker page
 - [Screener](concepts/screener.md): the two-stage nightly pipeline and custom rules
 - [Journal and trade log](concepts/journal-and-trade-log.md): notes (theses and journal notes, with ticker mentions), plans, feelings, positions, entry snapshots, soft enforcement
@@ -42,6 +44,8 @@ Architecture decision records: why the design is the way it is.
 - [0007: Rules don't do arithmetic](adr/0007-rules-dont-do-arithmetic.md)
 - [0008: Expiry slots and the expiry operand](adr/0008-expiry-slots-and-the-expiry-operand.md)
 - [0009: Playbook versions point at immutable block versions and hold only param values](adr/0009-playbook-versions-point-at-immutable-block-versions.md)
+- [0010: Market history is stored in Parquet files, not Postgres](adr/0010-market-history-in-parquet.md)
+- [0011: Providers are live-only; "as of" comes from the `MarketData` clock and history](adr/0011-providers-are-live-only.md)
 
 ## Other
 

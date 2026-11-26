@@ -11,10 +11,10 @@ Finds trade candidates that match a playbook.
 Screening runs nightly as a background job. Rate limits are handled by doing less work:
 
 1. Stage 1 (cheap, whole universe): evaluate the rules that need no option chain and read no legs, such as price, average volume, options volume and earnings date. Expected to cut roughly 600 tickers to 50 to 100.
-2. Stage 2 (expensive, survivors only): run the edge's leg selectors to decide which expirations to fetch (near the target DTEs for forward factor, either side of the earnings date for IV crush), fetch only those and near-the-money strikes, then evaluate the remaining rules.
+2. Stage 2 (expensive, survivors only): run the edge's leg selectors to decide which expirations to fetch (near the target DTEs for forward factor, either side of the earnings date for IV crush), fetch only those, each as a whole expiry with every strike, then evaluate the remaining rules. Fetches are limited by expiry, never by strike, so the cache never holds a partial chain.
 3. Save the hits as screener results and record one alert event for the run listing the top hits. A public screener's alert event is public and goes to the shared Discord server. A private screener's is pushed only once in-app notifications exist (see [alerts](alerts.md#delivery)).
 
-The rate limiter spreads calls across the overnight window. Stage 2 fetches go through the shared [market data cache](market-data.md#market-data), keyed by symbol, expiry and fetch date, so when several screeners need the same chain in one nightly window it is fetched once, whatever each screener's visibility.
+The rate limiter spreads calls across the overnight window. Stage 2 fetches go through the shared [cache](market-data.md#caching), keyed by symbol, expiry and market date, so when several screeners need the same chain in one nightly window it is fetched once, whatever each screener's visibility.
 
 ## Public and private screeners
 

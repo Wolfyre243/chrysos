@@ -17,7 +17,7 @@ It is meant to replace paid tools such as Unusual Whales at close to zero cost. 
 1. Playbooks drive everything. One strategy definition feeds the screener, soft enforcement on each entry, management alerts and the weekly review.
 2. One rule engine. Screeners, soft enforcement, management triggers and alerts share the same rule format and evaluator.
 3. Process over outcome. Reviews grade how closely a trade followed its plan, separately from whether it made money.
-4. Record data from day one. Option chain history and entry snapshots can't be bought cheaply later, so Chrysos collects them before it needs them.
+4. Record data before it is needed. Option chain history and entry snapshots can't be bought cheaply later, so Chrysos collects them before it needs them: entry snapshots from the first trade, chain snapshots and daily bars from the start of Phase 1.
 5. Zero budget first. Use free data and keep LLM spend near USD 5 a month. Pay for more only where a need is proven.
 
 ### How the parts fit

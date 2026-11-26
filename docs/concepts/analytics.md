@@ -16,7 +16,7 @@ Every indicator or calculator is a plugin registered in code. Once registered, i
 | `output_type` | `scalar`, `per_strike_series` or `term_curve`                                                             |
 | `scalars`    | For non-scalar outputs, the named scalar values rules can use, such as GEX's `call_wall`                  |
 
-The output type selects the visualisation on the ticker page. Scalar outputs, and the named scalars of other outputs, can be used in rules. "Params" is never used for indicator arguments; it only means [playbook parameters](rule-engine.md#thresholds-and-params). Snapshots store the indicator version, so historical values are only compared within the same formula version. New stock or option indicators can be added without changes elsewhere.
+The output type selects the visualisation on the ticker page. Scalar outputs, and the named scalars of other outputs, can be used in rules. "Params" is never used for indicator arguments; it only means [playbook parameters](rule-engine.md#thresholds-and-params). Entry snapshots store the indicator version, so historical values are only compared within the same formula version. Indicators read their inputs only through [`MarketData`](market-data.md#the-marketdata-service), never the wall clock, so the same code runs live and in a backtest. IV and greeks Chrysos computes itself, from the bid, ask, underlying price, rate and dividend yield stored on each [chain snapshot](market-data.md#chainsnapshot) row, are indicators too. New stock or option indicators can be added without changes elsewhere.
 
 > Open: see [OQ-008](../open-questions.md#oq-008)
 
@@ -58,20 +58,9 @@ Table conventions and the index of all entities are in [data-model.md](../refere
 - `output_type` (scalar, per_strike_series, term_curve)
 - `scalars` (named scalar outputs, for non-scalar output types)
 
-### IndicatorResult
-Cached computed values. Shared across users.
-- `id`
-- `symbol` → Ticker
-- `indicator_id`
-- `indicator_version`
-- `args` (JSONB)
-- `args_hash`
-- `as_of`
-- `snapshot_id` → ChainSnapshot (nullable)
-- `fundamentals_snapshot_id` → FundamentalsSnapshot (nullable, fundamentals indicators only)
-- `value` (JSONB)
+Computed values are not stored in a table. They are cached in Redis, shared across users, keyed by indicator id, version, symbol, args and `as_of` (see [caching](market-data.md#caching)). Values that must be kept are copied where they are used, such as an [entry snapshot](journal-and-trade-log.md#entrysnapshot); series over time, such as IV rank's lookback, are recomputed from [history](market-data.md#history).
 
-P/E and the health score are indicators with `scope` stock and `requires` fundamentals, so they have no tables of their own. The health score's `value` holds `score` (0 to 100), `grade` (A to F, derived from `score`) and `components` (sub-score per factor, such as valuation, margins, revenue).
+P/E and the health score are indicators with `scope` stock and `requires` fundamentals, so they have no tables of their own. The health score's value holds `score` (0 to 100), `grade` (A to F, derived from `score`) and `components` (sub-score per factor, such as valuation, margins, revenue).
 
 ### TickerResearch
 A user's research file on one ticker. Private to that user; unique on (`user_id`, `symbol`). The file's entries are the user's notes that mention the ticker (see [NoteTicker](journal-and-trade-log.md#noteticker)); they aren't stored here.

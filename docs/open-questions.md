@@ -97,7 +97,13 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Status:** open
 - **Raised:** 2026-10-21
 - **Area:** [architecture](architecture.md#moomoo-opend), [market-data](concepts/market-data.md), [roadmap](roadmap.md)
-- **Context:** OpenD is the long-term `MarketDataProvider`. Three things are unverified: its request limits for chain and snapshot calls, whether the account is entitled to live US options quotes (OPRA), and whether it provides fundamentals and consensus earnings estimates. If not, those need a second `MarketDataProvider` implementation.
+- **Context:** OpenD is the long-term `MarketDataProvider`. Unverified:
+  - its request limits for chain and snapshot calls, and whether the 15:45 chain snapshot of about 20 to 40 tickers fits before 15:58;
+  - whether the account is entitled to live US options quotes (OPRA);
+  - whether it provides fundamentals and consensus earnings estimates (if not, `EarningsSource` and `FundamentalsSource` need another provider);
+  - the units of its greeks (theta per day or per year, vega per point or per 1.00), so the adapter can convert them to the [standard units](concepts/market-data.md#standard-units);
+  - its historical candlestick quota (distinct symbols per 30 days by account tier), which decides how long the [daily bar backfill](concepts/market-data.md#scripts-and-importers) of the universe takes;
+  - which corporate actions it reports and whether it gives declared dates.
 - **Why deferred:** Phase 0 uses yfinance while OpenD is evaluated.
 - **Revisit when:** Before OpenD replaces yfinance in Phase 1.
 - **Options considered:** none yet

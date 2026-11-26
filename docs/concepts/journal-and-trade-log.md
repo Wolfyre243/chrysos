@@ -28,7 +28,7 @@ The record of what actually happened in each trade. Reviews, alerts and models r
 
 - Positions: one position is one trade idea from plan to close. It holds executions (open, adjust, roll, close), and P&L is tracked across all of them, so a rolled calendar stays one position. Covers stocks and options, single legs and spreads. Every leg is on the position's underlying; a pairs trade is two positions.
 - Fast entry: picking a playbook pre-fills the legs using its edge's leg selectors, and entering a strike fetches the current mark for the user to correct to the real fill. Fills are entered by hand for now, so entry has to be quick or it won't be done consistently.
-- Entry snapshot: when a trade opens, Chrysos saves every relevant indicator value. Self-analytics depends on these.
+- Entry snapshot: when a trade opens, Chrysos saves every relevant indicator value and the quotes of the contracts traded. Self-analytics depends on these. The snapshot holds its own copy, since the chain fetch it was taken from is only cached.
 - Playbook version: each position records the playbook version it was entered under and is managed under it until it closes, even if the playbook is edited meanwhile. The playbook, structure and edge are all reached through that version.
 - Derived values: status, open and close times, P&L, fees, whether the trade was planned and whether its plan is complete are computed from the executions, the plan and the playbook version, never stored, so they can't drift from the fills. They come from the [`position_summary`](#position_summary) view.
   - Status: planned (no executions yet), open (some contract still has a net quantity), closed (it has executions and every contract nets to zero), cancelled (the plan was dropped before any execution).
@@ -126,13 +126,13 @@ How the trader felt at a fill. Kept apart from notes so self-analytics can compa
 - `comment` (nullable)
 
 ### EntrySnapshot
-Indicator values captured at an execution.
+Indicator values and leg quotes captured at an execution.
 - `id`
 - `execution_id` → Execution
 - `captured_at`
 - `spot_price`
 - `values` (JSONB: indicator id → version, args, value)
-- `chain_snapshot_id` → ChainSnapshot (nullable)
+- `leg_quotes` (JSONB: one entry per option leg traded, with the same fields as a [ChainSnapshot](market-data.md#chainsnapshot) row, in the same units)
 
 ### RuleViolation
 Always recorded, regardless of the enforcement toggle. Checked against the playbook version of the execution's position; `created_at` is when it was detected.

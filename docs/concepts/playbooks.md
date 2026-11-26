@@ -521,7 +521,7 @@ When a deploy bumps a block, the deploy is the decision:
 
 ## Public playbooks
 
-A playbook is private by default. Its owner can make it public, like a [watchlist](market-data.md#watchlists), so a small group doesn't have to build the same strategy several times.
+A playbook is private by default. Its owner can make it public, like a [watchlist](watchlists.md), so a small group doesn't have to build the same strategy several times.
 
 - Any user can choose a public playbook when planning a trade. Their positions, journals, stats and self-analytics stay private to them.
 - Only the owner edits a public playbook. Edits and block updates apply to everyone using it, while each open position stays on the version it was entered under.

@@ -69,3 +69,19 @@
 **Alert**: a user's standing watch: a scope, a cooldown and rules each read as a trigger. Avoid: *alert rule*.
 
 **Alert event**: one thing the user is told about, raised by an alert, a management trigger, high-importance news, a screener run or a reminder. Public or private.
+
+**Market date**: the US trading day a piece of market data belongs to, in `America/New_York`. History is keyed by market date, not by the time it was fetched.
+
+**History**: market data Chrysos records and never throws away, such as chain snapshots and daily bars. The source of truth for lookback indicators and backtests. Avoid: *cache* (cached data can be thrown away at any time).
+
+**Chain snapshot**: the complete option chain of one ticker on one market date, captured shortly before the close. Part of history. Avoid: *chain fetch*.
+
+**Chain fetch**: any other read of an option chain, such as a screener's fetch of one expiry or the ticker page loading a chain. Cached for a while, never part of history.
+
+**Daily bar**: one trading day's open, high, low, close and volume for a stock, as traded, with no adjustment for splits or dividends. Part of history. Avoid: *price bar*, *candle*.
+
+**Capture job**: a scheduled job that records history, such as the chain snapshot shortly before the close or the daily bars after it. Only capture jobs and hand-run imports write history; reading data never does.
+
+**Corporate action**: an event that changes a stock's shares, price history or symbol, such as a dividend, a split or a rename. Adjusted prices are worked out from corporate actions rather than stored.
+
+**Replay**: running Chrysos's normal logic as if it were a past date, for a backtest. During a replay only history recorded up to that moment is visible.

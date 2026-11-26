@@ -7,7 +7,7 @@
   - Watchlists: public ones are visible to all Chrysos users.
   - Playbooks: any user can journal trades against a public playbook, but only its owner edits it (see [public playbooks](playbooks.md#public-playbooks)).
   - Screeners: a screener's visibility follows its playbook. A public playbook can have one public screener, whose hits are shared (see [screener](screener.md#public-and-private-screeners)).
-- Shared globally: market data cache, chain snapshots, news sources, articles and their summaries, and public alert events (posted to the shared Discord server; see [alerts](alerts.md#public-and-private-alert-events)).
+- Shared globally: market data (cache, history and reference data), news sources, articles and their summaries, and public alert events (posted to the shared Discord server; see [alerts](alerts.md#public-and-private-alert-events)).
 
 Sharing a playbook never shares the trades made with it: positions, journals, stats and self-analytics on a public playbook stay private to each user.
 

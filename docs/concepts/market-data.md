@@ -1,31 +1,208 @@
 # Market data
 
-Chrysos collects market data and keeps the history that is hard to get later.
+How Chrysos gets market data, caches it, and records the history that is hard to get later.
 
-## Market data
+## The `MarketData` service
 
-- Data comes through `MarketDataProvider`: quotes, option chains with IV and greeks, price history, earnings dates, fundamentals and consensus earnings estimates. See [architecture.md](../architecture.md#external-dependencies) for the providers.
-- Results are cached in Postgres. There is no universal ticker master table; tickers are cached on demand.
-- Option chain fetches are cached by symbol, expiry and fetch date, so screeners and other jobs that need the same chain in one window share a single fetch.
-- A token-bucket rate limiter enforces provider quotas. Long jobs spread their calls over time instead of trying to evade limits.
-- Provider calls are logged so quota usage is visible.
+Every consumer (analytics, the screener, the rule engine, the ticker page, the journal, capture jobs) reads market data through one internal service, `MarketData`. Nothing else calls a provider. `MarketData` has one method per kind of data (`quote`, `expirations`, `chain`, `daily_bars`, `earnings`, `fundamentals`, `rate_curve`, `corporate_actions`) and decides where each answer comes from.
 
-## Chain snapshots
+It is built with a `Clock`, which says what "now" is:
 
-- End-of-day option chains are snapshotted for every watchlist ticker and every open position, saved from day one. Free historical options data is scarce, so Chrysos builds its own. This history later supports lookback indicators such as IV rank, and backtesting of playbook thresholds.
-- Until enough history exists, history-dependent indicators such as IV rank and IV percentile show "insufficient history".
-- Expected volume is roughly 15 million option rows per year for about 20 watchlist tickers. Snapshot tables are partitioned by date.
+- `LiveClock`: wall time. Used by the app and the worker.
+- `ReplayClock`: a time set by a backtest, which moves it forward day by day.
 
-## Watchlists
+Indicators and rules never pass dates around or read the wall clock; they ask `MarketData`, and the clock decides. Reads are routed like this:
 
-Public or private ticker groups. They decide which tickers get chain snapshots, GEX and news coverage, and are separate from the screener universe.
+| Clock  | Requested market date | Source |
+| ------ | --------------------- | ------ |
+| Live   | today                 | Redis cache; on a miss, rate limiter → provider → call log → Redis |
+| Live   | a past date           | [History](#history) only. A date that wasn't recorded returns nothing; the provider is never asked |
+| Replay | up to `now()`         | History only, and only rows already visible at `now()` (see [visibility](#visibility)) |
+| Replay | after `now()`         | Refused: that would be lookahead |
+
+There is no fallback between providers. If the provider for a capability fails, the value is unknown, which the [rule engine](rule-engine.md) already handles. Silently asking a second provider would mix sources in history.
+
+See [ADR 0011](../adr/0011-providers-are-live-only.md) for why providers never take an "as of" date.
+
+## Providers
+
+A provider is an adapter that translates one vendor's API into Chrysos models. Providers are stateless and know nothing about storage, caching or rate limits; `MarketData` handles all three.
+
+- `MarketDataProvider` is an abstract base class carrying the provider's `name` (`moomoo`, `yfinance`, `treasury`), which is written to the `provider` column of everything it supplies.
+- What a provider can do is split into small capability interfaces, each a `Protocol` whose methods are marked `@abstractmethod`, so a provider that forgets a method fails at startup instead of silently returning `None`.
+- A provider subclasses `MarketDataProvider` and every capability it implements. Capabilities return Chrysos models (`OptionQuote`, one contract's quote with the same fields as a [ChainSnapshot](#chainsnapshot) row; `DailyBar`; …), never vendor DataFrames.
+- Each capability is wired to exactly one provider in one typed Python module, so the type checker verifies the wiring. There is no string config and no `isinstance` check.
+
+```python
+class MarketDataProvider(ABC):
+  name: ClassVar[str]
+
+
+class ChainSource(Protocol):
+  @abstractmethod
+  def expirations(self, symbol: str) -> list[date]: ...
+
+  @abstractmethod
+  def chain(self, symbol: str, expiry: date) -> list[OptionQuote]: ...
+
+
+class MoomooProvider(MarketDataProvider, ChainSource, QuoteSource, BarSource):
+  name = "moomoo"
+  ...
+
+
+# providers.py
+moomoo = MoomooProvider(...)
+sources = Sources(chains=moomoo, quotes=moomoo, bars=moomoo, ...)
+```
+
+| Capability              | Supplies                                                                  | Planned provider                         |
+| ----------------------- | ------------------------------------------------------------------------- | ---------------------------------------- |
+| `ChainSource`           | Expirations and option chains, with the provider's IV and greeks         | yfinance (Phase 0), moomoo (Phase 1)     |
+| `QuoteSource`           | Quotes for stocks and options, including the quoted dividend yield       | yfinance (Phase 0), moomoo (Phase 1)     |
+| `BarSource`             | Daily and intraday bars, unadjusted                                       | yfinance (Phase 0), moomoo (Phase 1)     |
+| `EarningsSource`        | Earnings dates and consensus estimates                                    | To verify (see [OQ-006](../open-questions.md#oq-006)) |
+| `FundamentalsSource`    | Fundamentals per reporting period                                         | To verify (see [OQ-006](../open-questions.md#oq-006)) |
+| `RateSource`            | The daily US Treasury par yield curve                                     | treasury (home.treasury.gov)             |
+| `CorporateActionSource` | Dividends, splits and other [corporate actions](#corporate-actions)       | moomoo, yfinance as needed               |
+
+Bought history from a paid vendor in Phase 2 doesn't come in through a capability. It enters through an [importer](#scripts-and-importers) whose shape depends on how the vendor delivers data.
+
+### Standard units
+
+Each adapter converts its vendor's values to one standard, so stored data reads the same whatever the provider. Converting units doesn't change the information, so the values still count as raw.
+
+| Value                       | Standard                                    |
+| --------------------------- | ------------------------------------------- |
+| Prices                      | USD per share                               |
+| `iv`                        | Decimal, annualised (0.241, not 24.1)       |
+| `delta`                     | -1 to 1, per share                          |
+| `gamma`                     | Change in delta per $1 move in the underlying |
+| `theta`                     | USD per share per calendar day              |
+| `vega`, `rho`               | USD per share per 1 point of volatility or rate |
+| `rate`, `dividend_yield`    | Decimal, annualised                         |
+| Timestamps                  | UTC                                         |
+
+The provider's IV and greeks are [fields](rule-engine.md#fields): values taken as the provider computed them. Different providers use different models, so compare `iv` across providers with care. IV and greeks Chrysos computes itself, from bid, ask, underlying price, rate and dividend yield, are [indicators](analytics.md#indicator-registry), never columns.
+
+## Rate limiting and call logging
+
+- A token-bucket rate limiter enforces each provider's quotas, with one bucket per provider and endpoint. Its state lives in Redis, so the `api` and `worker` processes share it. Long jobs spread their calls over time instead of trying to get around limits.
+- Every provider call is logged in [ProviderCallLog](#providercalllog) so quota usage and latency are visible in SQL. Rows are kept for 30 days.
+
+## Caching
+
+The cache holds only what can be fetched or computed again for free, and can be thrown away at any time. It lives in Redis. Anything paid for (LLM summaries) or created by users lives in Postgres, and recorded market data lives in [history](#history).
+
+| Data                    | Key                                                  | Kept for |
+| ----------------------- | ---------------------------------------------------- | -------- |
+| Quote                   | `quote:{symbol}`                                     | 60 seconds during the session; until the next open after the close |
+| Expirations             | `exp:{symbol}:{market_date}`                         | Until the next open |
+| Chain fetch             | `chain:{symbol}:{expiry}:{market_date}`              | 15 minutes during the session; until the next open after the close, so screeners share it overnight |
+| Daily bars (live)       | `bars:{symbol}:{market_date}`                        | Until the daily bar capture at 17:00 ET, after which history serves them |
+| Intraday bars (chart)   | `ibars:{symbol}:{interval}`                          | 60 seconds |
+| Indicator value         | `ind:{id}:{version}:{symbol}:{args_hash}:{as_of}`    | As long as its shortest-lived input when `as_of` is today; 7 days for a past `as_of` |
+| Rate-limiter bucket     | `rl:{provider}:{endpoint}`                           | Never expires |
+
+- A chain fetch is always a whole expiry, never a strike window, so every reader of a key gets the same complete chain. The [screener](screener.md#pipeline) limits its fetches by expiry only.
+- Redis runs without persistence. A restart empties the cache; rate-limiter buckets come back full, so the worst case is one burst up to a bucket's capacity.
+- `maxmemory` is 256 MB with the `volatile-lru` policy, so only keys with an expiry are evicted and rate-limiter buckets never are.
+
+## History
+
+History is market data Chrysos records and never throws away. It is the source of truth for lookback indicators such as IV rank, for changes between days such as open interest, and for backtests. Free historical options data is scarce, so Chrysos builds its own.
+
+History holds two series:
+
+- [ChainSnapshot](#chainsnapshot): the complete option chain of each covered ticker on each market date.
+- [DailyBar](#dailybar): unadjusted daily OHLCV.
+
+Both are stored as Parquet files, partitioned by market date and queried with DuckDB, behind the `HistoryStore` interface. See [ADR 0010](../adr/0010-market-history-in-parquet.md) for why history isn't in Postgres.
+
+- `HistoryStore` is a `Protocol` (`write_chain_snapshots`, `read_chains`, `write_daily_bars`, `read_daily_bars`, …). `ParquetHistoryStore` implements it. Callers never see the file format.
+- Layout: one folder per series and market date, such as `chain_snapshot/market_date=2026-11-24/part-0.parquet`. A writer adds new part files and never rewrites existing ones; each file is written to a temporary name and then renamed, so a half-written file is never visible.
+- There is no DuckDB database file, only Parquet files, so readers in `api` and `worker` never hold a lock.
+- The files sit on a host directory bind-mounted into `worker` (read-write) and `api` (read-only). Backing up history is a folder copy.
+- History rows are never updated or deleted, and have no `created_at` / `updated_at`; `fetched_at` records when each row was captured.
+
+### Who writes history
+
+Only capture jobs and scripts write history. Reads never do: an on-demand chain fetch at 15:50 never becomes the day's snapshot, and every history row comes from one known job.
+
+Recording starts in Phase 1, once moomoo OpenD is integrated (see the [roadmap](../roadmap.md#phase-1)). Phase 0 records no history. Until enough has built up, history-dependent indicators such as IV rank and IV percentile show "insufficient history".
+
+### Capture jobs
+
+| Job                      | Runs                                      | Covers                                         |
+| ------------------------ | ----------------------------------------- | ---------------------------------------------- |
+| Chain snapshot           | 15:45 ET (12:45 on half days)             | Every watchlist ticker and every open position |
+| Daily bars               | 17:00 ET (14:00 on half days)             | The screener universe, every watchlist ticker and every open position |
+
+- The chain snapshot captures every expiry and strike, unpruned and uncleaned. It runs before the close because quotes after 16:00 are often zero or stale; data vendors snapshot at 15:45 for the same reason.
+- `underlying_price` is the spot price at fetch time, not the official close. The daily bar holds the close.
+- Each run records which tickers it targeted, captured and failed in [JobRun](scheduling-and-time.md#jobrun) `details`. The chain snapshot retries failed tickers until 15:58 and then gives up, because a missed day can't be captured after the close. The manifest lets backtests and indicators tell a failed capture from a ticker that wasn't covered.
+- Each capture job's targets are resolved to their current symbols through [symbol changes](#symbol-changes) first.
+- Expected volume is roughly 15 million option rows per year for about 20 watchlist tickers.
+
+### Visibility
+
+Under a `ReplayClock`, a row becomes visible at the time it would have existed live: a chain snapshot for date D at 15:45 ET on D, and a daily bar for D at 17:00 ET on D. Corporate actions are visible from their `declared_date`.
+
+### Scripts and importers
+
+One-off loads run by hand from `server/scripts/`, never as scheduled jobs or API endpoints. They import the server's providers, rate limiter and `HistoryStore`, so they use the same standard units and file layout as the capture jobs.
+
+- **Daily bar backfill** (start of Phase 1): `uv run python -m scripts.backfill_bars --years 5` loads unadjusted bars for the screener universe from moomoo. It skips any symbol and market date already in history, so it can be stopped and run again in batches to fit moomoo's historical-data quota. yfinance can't be used, because its bars are always split-adjusted. Don't run it while the 15:45 or 17:00 job is running.
+- **Bought history** (Phase 2): an importer per vendor, writing through `HistoryStore` with `provider` set to the vendor. If the vendor delivers by API, it gets its own capability; if by file dump, the importer is a script that reads the files.
+
+## Reference data
+
+Smaller market data lives in Postgres: [Ticker](#ticker), [EarningsEvent](#earningsevent), [EarningsExpectation](#earningsexpectation), [FundamentalsSnapshot](#fundamentalssnapshot), [RateCurve](#ratecurve) and [CorporateAction](#corporateaction). These tables are small, get updated (an earnings date is confirmed, a dividend corrected), and are referenced by other tables. Refresh jobs write them and `MarketData` reads them directly; there is no Redis layer in front.
+
+| Refresh job         | Runs                                 |
+| ------------------- | ------------------------------------ |
+| Earnings            | Daily                                |
+| Fundamentals        | Weekly                               |
+| Rate curve          | Daily, after Treasury publishes      |
+| Corporate actions   | Daily                                |
+| Universe            | Weekly                               |
+| Earnings expectation captures | Several times as each earnings date approaches |
+
+### Rates
+
+The rate on each chain snapshot row comes from the daily Treasury par yield curve, interpolated linearly in days to the row's expiry, using the shortest tenor for expiries before it. The raw curve is kept in [RateCurve](#ratecurve), so bought history that arrives without rates can be filled in, and so an indicator that needs a different interpolation can read the curve itself.
+
+### Corporate actions
+
+Events that change a stock's shares, price history or symbol. They let indicators build adjusted price series from unadjusted bars, and price options with discrete dividends. Reads in history are point in time: a backtest only sees an action once its `declared_date` has passed.
+
+| Type               | Meaning                                                    | Recorded from |
+| ------------------ | ---------------------------------------------------------- | ------------- |
+| `cash_dividend`    | A regular cash dividend                                    | Phase 1       |
+| `special_dividend` | A one-off cash dividend; large ones adjust option contracts | Phase 1       |
+| `split`            | A forward or reverse split, including stock dividends      | Phase 1       |
+| `symbol_change`    | The ticker symbol changes                                  | Phase 1, as sources allow |
+| `spinoff`          | Shareholders receive shares in a new company               | Later         |
+| `merger`           | The company is acquired for cash, shares or both           | Later         |
+| `delisting`        | The stock stops trading                                    | Later         |
+
+The last three matter for survivorship bias in backtests over the universe, but free sources barely cover them, so they are filled once a source exists. The quoted dividend yield isn't a corporate action; it is stored on each [ChainSnapshot](#chainsnapshot) row.
+
+### Symbol changes
+
+`symbol` stays the key of [Ticker](#ticker) and of every table that refers to a ticker; there is no surrogate ID that survives renames. When FB becomes META:
+
+1. The corporate actions refresh records a `symbol_change` with `symbol` META and `details.old_symbol` FB, and a META ticker row is created.
+2. Things that look forward follow the new symbol: watchlist items and alert scopes on FB are moved to META, and capture jobs resolve FB to META before fetching.
+3. Records of the past keep the old symbol: positions, executions, notes, chain snapshots and daily bars stay under FB.
+4. Readers that span the rename, such as the price chart and IV rank, follow the chain of `symbol_change` actions to join FB's history with META's.
 
 ## Data model
 
 Table conventions and the index of all entities are in [data-model.md](../references/data-model.md).
 
 ### Ticker
-Cache populated on demand, not a maintained master list.
+Populated on demand, not a maintained master list.
 - `symbol` (PK)
 - `name`
 - `asset_type` (stock, etf, index)
@@ -35,11 +212,69 @@ Cache populated on demand, not a maintained master list.
 - `universe_source` (sp500, liquid_optionable)
 - `last_refreshed_at`
 
-### PriceBar
+### ChainSnapshot
+*(history, Parquet)* One row per option contract per market date. The chain snapshot of a ticker on a date is all its rows for that date. Key: `market_date` + `contract_symbol`. Values are raw (no cleaning, no dropped rows, no gap-filling) in [standard units](#standard-units).
+
+`symbol`, `root`, `expiry`, `strike` and `option_type` can be derived from the OCC symbol, and `underlying_*`, `rate` and `dividend_yield` repeat on every row of a chain. Both breaks from third normal form are deliberate: the schema stays flat and stable, one row per contract, for research and bought history.
+- `market_date`
+- `contract_symbol` (OCC)
+- `symbol` (the underlying)
+- `root` (OCC root; tells SPX from SPXW, and AAPL from an adjusted AAPL1)
+- `expiry`
+- `strike`
+- `option_type` (call, put)
+- `multiplier` (shares per contract, normally 100; differs on contracts adjusted after a split or special dividend)
+- `bid`, `ask`, `bid_size`, `ask_size`
+- `last`, `open`, `high`, `low`
+- `volume`
+- `open_interest` (as of the previous close, since OCC updates it overnight)
+- `iv`, `delta`, `gamma`, `theta`, `vega`, `rho` (the provider's model, nullable)
+- `underlying_price` (spot at fetch time)
+- `underlying_bid`, `underlying_ask`
+- `rate` (Treasury curve interpolated to the expiry; see [rates](#rates))
+- `dividend_yield` (the provider's quoted yield)
+- `quoted_at` (the provider's quote time, nullable)
+- `provider`
+- `fetched_at`
+
+Exercise style and settlement are not stored; they follow from `root` and the ticker's `asset_type`.
+
+### DailyBar
+*(history, Parquet)* Unadjusted daily OHLCV. Key: `symbol` + `market_date`. Adjusted series are derived from [corporate actions](#corporate-actions), never stored, because a provider's adjusted close changes for every past day after each dividend.
+- `symbol`
+- `market_date`
+- `open`, `high`, `low`, `close`
+- `volume`
+- `provider`
+- `fetched_at`
+
+### CorporateAction
+Unique on (`symbol`, `action_type`, `ex_date`); a refresh updates the row when a provider corrects an event.
+- `id`
 - `symbol` → Ticker
-- `interval` (1d, 1h, …)
-- `ts`
-- `open`, `high`, `low`, `close`, `volume`
+- `action_type` (cash_dividend, special_dividend, split, symbol_change, spinoff, merger, delisting)
+- `ex_date`
+- `declared_date` (nullable; some sources don't provide it, and an action without it can't be used safely in point-in-time reads before its `ex_date`)
+- `details` (JSONB, shape depends on `action_type`, validated in code per type)
+- `provider`
+- `fetched_at`
+
+Examples of `details`:
+
+| `action_type`   | `details` |
+| --------------- | --------- |
+| `cash_dividend` | `{"amount": 0.26, "record_date": "2026-11-10", "pay_date": "2026-11-13"}` |
+| `split`         | `{"from": 1, "to": 10}` |
+| `symbol_change` | `{"old_symbol": "FB"}` |
+| `merger`        | `{"acquirer": "ABC", "cash_per_share": 12.5, "shares_per_share": 0.3}` |
+
+### RateCurve
+The daily Treasury par yield curve, as published. Unique on (`market_date`, `tenor`).
+- `market_date`
+- `tenor` (1M, 2M, 3M, 4M, 6M, 1Y, 2Y, …, 30Y)
+- `yield` (decimal, as published on a bond-equivalent basis)
+- `provider`
+- `fetched_at`
 
 ### EarningsEvent
 - `id`
@@ -55,7 +290,6 @@ What the market expects ahead of an earnings event. Captured more than once as t
 - `earnings_event_id` → EarningsEvent
 - `captured_at`
 - `implied_move_pct` (options-implied move to the first expiry after the report)
-- `chain_snapshot_id` → ChainSnapshot (nullable)
 - `eps_estimate` (consensus, nullable)
 - `revenue_estimate` (consensus, nullable)
 - `source`
@@ -75,31 +309,8 @@ Fundamentals for one reporting period, used by fundamentals indicators such as P
 - `source`
 - `captured_at`
 
-### ChainSnapshot
-One capture of an option chain at a point in time.
-- `id`
-- `symbol` → Ticker
-- `captured_at`
-- `kind` (eod, screener, on_demand)
-- `spot_price`
-- `provider`
-- `is_partial` (bool, true for pruned screener fetches)
-
-### OptionQuote
-Row within a chain snapshot. Partition by date.
-- `snapshot_id` → ChainSnapshot
-- `expiry`
-- `strike`
-- `option_type` (call, put)
-- `contract_symbol` (OCC)
-- `bid`, `ask`, `last`
-- `volume`
-- `open_interest`
-- `iv`
-- `delta`, `gamma`, `theta`, `vega`
-
 ### ProviderCallLog
-For quota visibility.
+For quota visibility. Rows older than 30 days are deleted.
 - `id`
 - `provider`
 - `endpoint`
@@ -107,22 +318,11 @@ For quota visibility.
 - `status`
 - `latency_ms`
 
-### Watchlist
-- `id`
-- `owner_id` → User
-- `name`
-- `description`
-- `visibility` (public, private)
-
-### WatchlistItem
-- `watchlist_id` → Watchlist
-- `symbol` → Ticker
-- `sort_order`
-- `note`
-- `added_at`
-
 ## Related
 
 - [Analytics](analytics.md), which computes indicators from this data
 - [Screener](screener.md) for how the universe is fetched within rate limits
+- [Watchlists](watchlists.md), which decide which tickers get chain snapshots
+- [Backtesting](backtesting.md), which replays history with a `ReplayClock`
+- [Scheduling and time](scheduling-and-time.md) for the scheduled jobs
 - [Users and access](users-and-access.md) for watchlist visibility

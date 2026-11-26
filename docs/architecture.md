@@ -17,12 +17,15 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 - SQLModel as the ORM
 - Alembic for migrations
 
-**Database**
-- PostgreSQL
+**Data stores**
+- PostgreSQL: application data (users, playbooks, journal, screeners, alerts, news).
+- Redis: disposable data only, such as cached chain fetches and quotes, and the shared rate-limiter state. Anything that must survive a restart lives in Postgres or the history store. If the worker ever needs a job queue, it uses Redis as the broker.
+- History store: [history](concepts/market-data.md#history) (chain snapshots and daily bars) as Parquet files, partitioned by market date and queried with DuckDB through the `HistoryStore` interface. Recorded from Phase 1; bought history lands in the same layout (see [ADR 0010](adr/0010-market-history-in-parquet.md)).
 
 ## Deployment
 
-- Docker Compose stack: `postgres`, `api`, `worker`, `web`, `opend`.
+- Docker Compose stack: `postgres`, `redis`, `api`, `worker`, `web`, `opend`.
+- The history store's Parquet files sit on a host directory bind-mounted into `worker` (read-write, the only writer) and `api` (read-only).
 - OpenD has no official Docker image as far as known; community images exist. Before using one, confirm it pulls the official OpenD binary and supports headless first-login phone verification.
 - During development, OpenD runs natively on Windows.
 - The second user connects through Tailscale, so no ports are exposed publicly.
@@ -35,7 +38,7 @@ This list is non-exhaustive. Every external dependency sits behind an interface 
 
 | Interface            | Responsibility                                                                                        | First implementation                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `MarketDataProvider` | Quotes, option chains, IV/greeks, price history, earnings calendar, fundamentals, consensus estimates | moomoo (OpenD); fundamentals and estimates to verify |
+| `MarketDataProvider` | Quotes, option chains, bars, earnings and estimates, fundamentals, rates, corporate actions, split into capability interfaces (see [providers](concepts/market-data.md#providers)) | yfinance (Phase 0), moomoo (OpenD) from Phase 1, Treasury for rates; fundamentals and estimates to verify |
 | `BrokerProvider`     | Positions and fills (read-only)                                                                       | None yet; interface only                             |
 | `NewsSource`         | Fetch and parse news items                                                                            | Generic RSS                                          |
 | `LLMProvider`        | Summaries and digests                                                                                 | OpenAI                                               |
@@ -45,8 +48,12 @@ Broker credentials, if ever added, are read-only. Chrysos records trades and nev
 
 ### Market data providers
 
-- yfinance: the `MarketDataProvider` for Phase 0, while OpenD is evaluated (see [roadmap.md](roadmap.md)).
-- moomoo OpenAPI via OpenD: the long-term `MarketDataProvider`.
+Each capability (`ChainSource`, `QuoteSource`, `BarSource`, `EarningsSource`, `FundamentalsSource`, `RateSource`, `CorporateActionSource`) is wired to exactly one provider, with no fallback between them (see [market data](concepts/market-data.md#providers)).
+
+- yfinance: chains, quotes and bars for Phase 0, while OpenD is evaluated (see [roadmap.md](roadmap.md)). Its bars are always split-adjusted, so it can't supply unadjusted history.
+- moomoo OpenAPI via OpenD: the long-term provider for chains, quotes, bars and corporate actions, and the source of recorded history from Phase 1.
+- US Treasury (home.treasury.gov): the daily par yield curve, behind `RateSource`. Free and official.
+- Bought history (Phase 2): loaded by an importer script, not a provider; the vendor is not chosen yet.
 
 #### moomoo OpenD
 

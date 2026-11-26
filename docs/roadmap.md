@@ -20,7 +20,7 @@ The data layer here should be done quick to prototype the entire system, but kep
 - Screeners (two-stage, nightly, calendar and vertical, hits listed in the app, shared chain fetch cache across screeners, one public screener per public playbook posting hits to Discord)
 - News (configurable sources, ticker tagging, session digests read in the app, Discord alerts for high-importance public news, news markers on the ticker page)
 - Preserve historical data
-  - Once the integration of MooMoo's OpenD is ready, start storing data for future needs
+  - Once the integration of MooMoo's OpenD is ready, start recording history: end-of-day chain snapshots and daily bars. Nothing is recorded in Phase 0, while the capture jobs are built and tested.
 - Alerts and management triggers (public alert events to the shared Discord server; private ones are recorded and shown in the app)
 - In-app notifications for private alert events: management triggers, screener hits, digests, review and position reminders, users' own alerts and news on held tickers or private watchlists
 
