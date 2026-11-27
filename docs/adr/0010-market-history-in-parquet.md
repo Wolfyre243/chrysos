@@ -12,7 +12,7 @@ Chrysos records end-of-day option chains and daily bars from Phase 1, for IV ran
 - History (`ChainSnapshot` and `DailyBar`) is written as Parquet files from the first recorded day, partitioned by market date and queried with DuckDB. There is no history table in Postgres.
 - Code reaches history only through the `HistoryStore` interface (a `Protocol`, implemented by `ParquetHistoryStore`), so the format can change without touching callers.
 - Nothing in Postgres points into history. Entry snapshots copy the traded legs' quotes, earnings expectations keep their implied move with its capture time, and cached indicator values live in Redis keyed by `as_of`.
-- Only capture jobs and scripts write history, adding new part files and never rewriting old ones. `worker` mounts the files read-write and `api` read-only.
+- Only capture jobs and scripts write history, adding new part files and never rewriting old ones. `worker` mounts the files read-write and `server` read-only.
 - Small market tables that get updated or referenced (tickers, earnings, fundamentals, rate curve, corporate actions) stay in Postgres.
 
 ## Consequences

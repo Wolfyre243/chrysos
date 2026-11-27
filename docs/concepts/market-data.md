@@ -87,7 +87,7 @@ The provider's IV and greeks are [fields](rule-engine.md#fields): values taken a
 
 ## Rate limiting and call logging
 
-- A token-bucket rate limiter enforces each provider's quotas, with one bucket per provider and endpoint. Its state lives in Redis, so the `api` and `worker` processes share it. Long jobs spread their calls over time instead of trying to get around limits.
+- A token-bucket rate limiter enforces each provider's quotas, with one bucket per provider and endpoint. Its state lives in Redis, so the `server` and `worker` processes share it. Long jobs spread their calls over time instead of trying to get around limits.
 - Every provider call is logged in [ProviderCallLog](#providercalllog) so quota usage and latency are visible in SQL. Rows are kept for 30 days.
 
 ## Caching
@@ -121,8 +121,8 @@ Both are stored as Parquet files, partitioned by market date and queried with Du
 
 - `HistoryStore` is a `Protocol` (`write_chain_snapshots`, `read_chains`, `write_daily_bars`, `read_daily_bars`, …). `ParquetHistoryStore` implements it. Callers never see the file format.
 - Layout: one folder per series and market date, such as `chain_snapshot/market_date=2026-11-24/part-0.parquet`. A writer adds new part files and never rewrites existing ones; each file is written to a temporary name and then renamed, so a half-written file is never visible.
-- There is no DuckDB database file, only Parquet files, so readers in `api` and `worker` never hold a lock.
-- The files sit on a host directory bind-mounted into `worker` (read-write) and `api` (read-only). Backing up history is a folder copy.
+- There is no DuckDB database file, only Parquet files, so readers in `server` and `worker` never hold a lock.
+- The files sit on a host directory bind-mounted into `worker` (read-write) and `server` (read-only). Backing up history is a folder copy.
 - History rows are never updated or deleted, and have no `created_at` / `updated_at`; `fetched_at` records when each row was captured.
 
 ### Who writes history

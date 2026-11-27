@@ -41,7 +41,7 @@ A self-hosted personal command center for stocks and options trading, for a smal
 
 - Frontend: TypeScript (pnpm), React Router (framework mode), shadcn/ui, Redux Toolkit with RTK Query, TradingView `lightweight-charts`.
 - Backend: Python (uv), FastAPI, SQLModel, Alembic migrations, PostgreSQL. Redis for disposable cache and rate-limiter state only. Market history (chain snapshots, daily bars) as Parquet files queried with DuckDB.
-- Docker Compose services: `postgres`, `redis`, `api`, `worker`, `web`, `opend`. During development OpenD runs natively on Windows.
+- Docker Compose services: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. During development OpenD runs natively on Windows.
 - Market data: moomoo OpenAPI via OpenD long term; Phase 0 uses yfinance as the `MarketDataProvider` while OpenD is evaluated. LLM is OpenAI; notifications go to one shared Discord server by webhook, for public alert events only. Private alert events wait for an in-app `Notifier` channel (later).
 
 ## Core design ideas (read before designing or implementing anything)
