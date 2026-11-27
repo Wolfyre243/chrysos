@@ -9,7 +9,8 @@ How Chrysos works and why.
 - [Users and access](concepts/users-and-access.md): CLI-created users, sessions, what is private, public or shared
 - [Playbooks](concepts/playbooks.md): structures, edges, add-ons, presets, parameters, versioning and public playbooks
 - [Rule engine](concepts/rule-engine.md): fields, indicators, operands, conditions, rules and rule sets, and how features read results
-- [Market data](concepts/market-data.md): the `MarketData` service and clock, providers and capabilities, caching, history (chain snapshots and daily bars), reference data and corporate actions
+- [Market data](concepts/market-data.md): the `MarketData` service and clock, providers, capabilities and their wiring in `Sources`, read failures, caching, history (chain snapshots and daily bars), reference data and corporate actions
+- [System settings](concepts/system-settings.md): `SystemSettings` and `.env`, the variable list, and how each process builds its services at startup
 - [Watchlists](concepts/watchlists.md): public or private ticker groups that decide snapshot and news coverage
 - [Backtesting](concepts/backtesting.md): replaying history through the live logic (early concept, Phase 2)
 - [Analytics](concepts/analytics.md): indicator registry, fundamentals, health score, research files, earnings analysis, ticker page

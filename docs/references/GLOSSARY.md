@@ -70,6 +70,10 @@
 
 **Alert event**: one thing the user is told about, raised by an alert, a management trigger, high-importance news, a screener run or a reminder. Public or private.
 
+**Provider**: an outside service Chrysos reads market data from, such as moomoo, yfinance or the US Treasury. Every value it supplies is stored with the provider's name. See [market data](../concepts/market-data.md#providers). Avoid: *vendor* (the company behind it), *data source*, *feed* (news has feeds).
+
+**Capability**: one kind of market data a provider can supply, such as option chains, quotes or daily bars. Each capability is served by one provider, with no fallback to another, so history never mixes providers within a capability. A capability no provider serves yet is *unwired*, and reads of it are unknown.
+
 **Market date**: the US trading day a piece of market data belongs to, in `America/New_York`. History is keyed by market date, not by the time it was fetched.
 
 **History**: market data Chrysos records and never throws away, such as chain snapshots and daily bars. The source of truth for lookback indicators and backtests. Avoid: *cache* (cached data can be thrown away at any time).

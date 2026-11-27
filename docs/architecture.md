@@ -30,6 +30,12 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 - During development, OpenD runs natively on Windows.
 - The second user connects through Tailscale, so no ports are exposed publicly.
 
+## Configuration
+
+- Connection details and secrets (database and Redis URLs, the history folder, OpenD's host and port, the OpenAI key, the Discord webhook) are environment variables, read into one `SystemSettings` class from `.env`. `.env.example` is committed; `.env` never is. See [system settings](concepts/system-settings.md).
+- Which provider serves which market data capability is code in `providers.py`, not configuration (see [wiring](concepts/market-data.md#wiring-sources)).
+- moomoo login credentials live in OpenD's own configuration, not in Chrysos.
+
 ## External dependencies
 
 ### Adapters
@@ -48,7 +54,7 @@ Broker credentials, if ever added, are read-only. Chrysos records trades and nev
 
 ### Market data providers
 
-Each capability (`ChainSource`, `QuoteSource`, `BarSource`, `EarningsSource`, `FundamentalsSource`, `RateSource`, `CorporateActionSource`) is wired to exactly one provider, with no fallback between them (see [market data](concepts/market-data.md#providers)).
+Each capability (`ChainSource`, `QuoteSource`, `BarSource`, `EarningsSource`, `FundamentalsSource`, `RateSource`, `CorporateActionSource`) is wired to exactly one provider in `Sources`, or left unwired, with no fallback between them (see [market data](concepts/market-data.md#wiring-sources)).
 
 - yfinance: chains, quotes and bars for Phase 0, while OpenD is evaluated (see [roadmap.md](roadmap.md)). Its bars are always split-adjusted, so it can't supply unadjusted history.
 - moomoo OpenAPI via OpenD: the long-term provider for chains, quotes, bars and corporate actions, and the source of recorded history from Phase 1.
@@ -65,7 +71,7 @@ Each capability (`ChainSource`, `QuoteSource`, `BarSource`, `EarningsSource`, `F
 
 ### Notifications
 
-- Discord, behind `Notifier`: one webhook into a shared server, for public alert events only (see [alerts](concepts/alerts.md#delivery)). The webhook URL works as a credential, since anyone holding it can post, so it is set as an environment variable rather than stored in the database.
+- Discord, behind `Notifier`: one webhook into a shared server, for public alert events only (see [alerts](concepts/alerts.md#delivery)). The webhook URL works as a credential, since anyone holding it can post, so it is set as an environment variable (`DISCORD_WEBHOOK_URL`, see [system settings](concepts/system-settings.md#variables)) rather than stored in the database.
 - In-app notifications, a second `Notifier` for private alert events, come later (see [roadmap.md](roadmap.md#future-plans)).
 
 ### News feeds

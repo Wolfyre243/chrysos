@@ -16,11 +16,11 @@ Indicators and rules never pass dates around or read the wall clock; they ask `M
 | Clock  | Requested market date | Source |
 | ------ | --------------------- | ------ |
 | Live   | today                 | Redis cache; on a miss, rate limiter → provider → call log → Redis |
-| Live   | a past date           | [History](#history) only. A date that wasn't recorded returns nothing; the provider is never asked |
+| Live   | a past date           | [History](#history) only. A date that wasn't recorded raises `NotRecorded`; the provider is never asked |
 | Replay | up to `now()`         | History only, and only rows already visible at `now()` (see [visibility](#visibility)) |
 | Replay | after `now()`         | Refused: that would be lookahead |
 
-There is no fallback between providers. If the provider for a capability fails, the value is unknown, which the [rule engine](rule-engine.md) already handles. Silently asking a second provider would mix sources in history.
+There is no fallback between providers. If the provider for a capability fails, the read raises `ProviderFailed` (see [failures](#failures)) and rules see an unknown value, which the [rule engine](rule-engine.md) already handles. Silently asking a second provider would mix sources in history.
 
 See [ADR 0011](../adr/0011-providers-are-live-only.md) for why providers never take an "as of" date.
 
@@ -31,7 +31,7 @@ A provider is an adapter that translates one vendor's API into Chrysos models. P
 - `MarketDataProvider` is an abstract base class carrying the provider's `name` (`moomoo`, `yfinance`, `treasury`), which is written to the `provider` column of everything it supplies.
 - What a provider can do is split into small capability interfaces, each a `Protocol` whose methods are marked `@abstractmethod`, so a provider that forgets a method fails at startup instead of silently returning `None`.
 - A provider subclasses `MarketDataProvider` and every capability it implements. Capabilities return Chrysos models (`OptionQuote`, one contract's quote with the same fields as a [ChainSnapshot](#chainsnapshot) row; `DailyBar`; …), never vendor DataFrames.
-- Each capability is wired to exactly one provider in one typed Python module, so the type checker verifies the wiring. There is no string config and no `isinstance` check.
+- Each capability is wired to exactly one provider in [`Sources`](#wiring-sources), built in one typed Python module, so the type checker verifies the wiring.
 
 ```python
 class MarketDataProvider(ABC):
@@ -49,22 +49,70 @@ class ChainSource(Protocol):
 class MoomooProvider(MarketDataProvider, ChainSource, QuoteSource, BarSource):
   name = "moomoo"
   ...
-
-
-# providers.py
-moomoo = MoomooProvider(...)
-sources = Sources(chains=moomoo, quotes=moomoo, bars=moomoo, ...)
 ```
 
-| Capability              | Supplies                                                                  | Planned provider                         |
-| ----------------------- | ------------------------------------------------------------------------- | ---------------------------------------- |
-| `ChainSource`           | Expirations and option chains, with the provider's IV and greeks         | yfinance (Phase 0), moomoo (Phase 1)     |
-| `QuoteSource`           | Quotes for stocks and options, including the quoted dividend yield       | yfinance (Phase 0), moomoo (Phase 1)     |
-| `BarSource`             | Daily and intraday bars, unadjusted                                       | yfinance (Phase 0), moomoo (Phase 1)     |
-| `EarningsSource`        | Earnings dates and consensus estimates                                    | To verify (see [OQ-006](../open-questions.md#oq-006)) |
-| `FundamentalsSource`    | Fundamentals per reporting period                                         | To verify (see [OQ-006](../open-questions.md#oq-006)) |
-| `RateSource`            | The daily US Treasury par yield curve                                     | treasury (home.treasury.gov)             |
-| `CorporateActionSource` | Dividends, splits and other [corporate actions](#corporate-actions)       | moomoo, yfinance as needed               |
+| Capability              | `Sources` field     | Supplies                                                            | Planned provider                         |
+| ----------------------- | ------------------- | ------------------------------------------------------------------- | ---------------------------------------- |
+| `ChainSource`           | `chains`            | Expirations and option chains, with the provider's IV and greeks   | yfinance (Phase 0), moomoo (Phase 1)     |
+| `QuoteSource`           | `quotes`            | Quotes for stocks and options, including the quoted dividend yield | yfinance (Phase 0), moomoo (Phase 1)     |
+| `BarSource`             | `bars`              | Daily and intraday bars, unadjusted                                 | yfinance (Phase 0), moomoo (Phase 1)     |
+| `EarningsSource`        | `earnings`          | Earnings dates and consensus estimates                              | To verify (see [OQ-006](../open-questions.md#oq-006)) |
+| `FundamentalsSource`    | `fundamentals`      | Fundamentals per reporting period                                   | To verify (see [OQ-006](../open-questions.md#oq-006)) |
+| `RateSource`            | `rates`             | The daily US Treasury par yield curve                               | treasury (home.treasury.gov)             |
+| `CorporateActionSource` | `corporate_actions` | Dividends, splits and other [corporate actions](#corporate-actions) | moomoo, yfinance as needed               |
+
+### Wiring: `Sources`
+
+`Sources` says which provider serves each capability. It is a frozen dataclass with one field per capability, each typed to that capability's `Protocol`:
+
+```python
+@dataclass(frozen=True)
+class Sources:
+  chains: ChainSource | None
+  quotes: QuoteSource | None
+  bars: BarSource | None
+  earnings: EarningsSource | None
+  fundamentals: FundamentalsSource | None
+  rates: RateSource | None
+  corporate_actions: CorporateActionSource | None
+```
+
+- The wiring is code in `providers.py`, never configuration. `build_sources(settings)` constructs each provider with its own values from [system settings](system-settings.md) and returns `Sources`. The type checker rejects a provider wired to a capability it doesn't implement, so a wrong wiring never reaches runtime. There is no string config, no registry of provider names and no `isinstance` check.
+- Changing a provider is a commit and a deploy, never an edited value: the adapter has to exist anyway, and the change shows in the `provider` column of everything recorded afterwards.
+- A field set to `None` is an unwired capability: no provider supplies it yet, as with earnings and fundamentals until [OQ-006](../open-questions.md#oq-006) is settled. Startup logs every unwired capability, and reads of one raise `CapabilityUnwired`.
+- There is one wiring for every environment. Development runs the same `providers.py` as production; if OpenD isn't running, moomoo's reads fail like any provider outage. There is no "fake" profile, because a worker started on the wrong one would write fake rows into history, which is never deleted. Tests build `Sources(...)` directly with fake providers.
+- `Sources` is built once per process at startup and passed to `MarketData` (see [startup](system-settings.md#startup)).
+
+```python
+# providers.py, Phase 0
+def build_sources(settings: SystemSettings) -> Sources:
+  yf = YFinanceProvider()
+  return Sources(
+    chains=yf,
+    quotes=yf,
+    bars=yf,
+    earnings=None,
+    fundamentals=None,
+    rates=TreasuryProvider(),
+    corporate_actions=yf,
+  )
+```
+
+From Phase 1, `chains`, `quotes`, `bars` and `corporate_actions` point at `MoomooProvider(host=settings.opend_host, port=settings.opend_port)`.
+
+### Failures
+
+A read can fail in three ways, each with its own exception so callers can say what went wrong:
+
+| Exception                              | When                                                                  | Lasts                                     |
+| -------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
+| `CapabilityUnwired(capability)`        | The capability has no provider in `Sources`                           | Until a deploy wires one                  |
+| `ProviderFailed(provider, capability)` | The wired provider errored or timed out, such as OpenD not running    | Usually briefly; the next read tries again |
+| `NotRecorded(market_date)`             | A past date was asked of history and nothing was recorded for it      | For good, unless an import fills it        |
+
+- Direct readers (the ticker page, the journal's entry snapshot, API routes) turn each into its own message, such as "Earnings has no provider configured" or "moomoo didn't respond".
+- The rule engine turns all three into an [unknown result](rule-engine.md#unknown-and-null). Outcomes stay true, false or unknown and carry no reason.
+- An unwired capability never fixes itself, so rule validation warns about it up front instead of leaving every evaluation unknown (see [validation](rule-engine.md#validation)).
 
 Bought history from a paid vendor in Phase 2 doesn't come in through a capability. It enters through an [importer](#scripts-and-importers) whose shape depends on how the vendor delivers data.
 

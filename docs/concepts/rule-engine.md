@@ -78,16 +78,16 @@ Rules don't pin indicator versions. Evaluation always uses the current version, 
 
 ### Requires
 
-`requires` lists the kinds of provider call a field or indicator needs, from a fixed set:
+`requires` lists the kinds of provider call a field or indicator needs, from a fixed set. Each maps to one market data [capability](market-data.md#providers):
 
-| `requires` | Data | Screener stage |
-| --- | --- | --- |
-| `quote` | Latest price and volume | 1 |
-| `price_history` | Daily bars | 1 |
-| `earnings` | Earnings dates | 1 |
-| `fundamentals` | Reported financials | 1 |
-| `chain` | An option chain, one call per expiry | 2 |
-| (nothing) | Data Chrysos already holds: legs, positions, executions | 1, except slots |
+| `requires` | Data | Capability (`Sources` field) | Screener stage |
+| --- | --- | --- | --- |
+| `quote` | Latest price and volume | `quotes` | 1 |
+| `price_history` | Daily bars | `bars` | 1 |
+| `earnings` | Earnings dates | `earnings` | 1 |
+| `fundamentals` | Reported financials | `fundamentals` | 1 |
+| `chain` | An option chain, one call per expiry | `chains` | 2 |
+| (nothing) | Data Chrysos already holds: legs, positions, executions | none | 1, except slots |
 
 The screener derives each rule's stage from these: a rule runs in stage 2 if anything in it requires `chain` or reads a slot, because slots are only picked in stage 2. Every other rule runs in stage 1. The stage is never stored on a rule. Outside the screener, `requires` tells a job what to fetch.
 
@@ -220,7 +220,7 @@ A trigger fires when it becomes true, can't fire again until it has been false a
 
 ## Unknown and null
 
-A comparison whose value can't be found, such as after a failed chain fetch, is unknown, not false. Results follow SQL's NULL rules:
+A comparison whose value can't be found, such as after a failed chain fetch, is unknown, not false. All three market data [failures](market-data.md#failures) (unwired capability, provider failed, not recorded) give unknown; the outcome doesn't say which. Results follow SQL's NULL rules:
 
 | `and` | true | false | unknown |
 | --- | --- | --- | --- |
@@ -276,6 +276,8 @@ Screener custom rules and alert rules are checked when they are saved. Block rul
 5. Every slot exists on the structure: an `expiry` operand or an `expiry.*` field names one of its expiry slots, and a `leg` operand or a `leg.*` field names one of its legs. A leg field with `instruments` fits the leg's instrument. Add-on rules can't use slots unless the add-on declares its structures, and alerts can't use them at all.
 6. Each operator fits the types and units of its operands: no `gt` on a bool, no comparing a ratio with days, and `in_array` values match the type of its `operand`.
 7. Only management rules carry an `action`. The structure supports it, and its args name real slots.
+
+Validation also warns, without rejecting the rule, when anything in it requires a capability that is [unwired](market-data.md#wiring-sources), such as `earnings` while no provider supplies earnings: "this rule can never be evaluated: earnings is unwired". The rule still saves, and a block rule never stops startup, but it evaluates to unknown until a provider is wired.
 
 > Open: see [OQ-008](../open-questions.md#oq-008)
 

@@ -1,0 +1,66 @@
+# System settings
+
+How one Chrysos deployment is configured: connection details and secrets, and how each process turns them into running services at startup.
+
+## Settings, wiring and user settings
+
+Three things are easy to confuse:
+
+- System settings say how to reach things: hosts, ports, URLs, API keys, paths. They are set per deployment in `.env` and described on this page.
+- Wiring says which [provider](market-data.md#providers) serves each market data capability. It is code in `providers.py`, never a setting (see [wiring](market-data.md#wiring-sources)).
+- User settings, such as timezone and the soft enforcement toggle, are rows in Postgres that each user edits in the app (see [users and access](users-and-access.md)).
+
+## `SystemSettings`
+
+One pydantic-settings class, `SystemSettings`, reads environment variables and the `.env` file once per process.
+
+- `.env` is never committed. `.env.example` is, listing every variable with its default, or blank for secrets. Docker Compose reads the same `.env`.
+- Non-secrets have defaults that work in development, so a fresh checkout boots once its secrets are filled in.
+- Secrets are optional in the schema. Whatever uses one checks for it in its constructor, so a wired provider or adapter with a missing secret stops the process at startup instead of failing on its first call. A secret for something that isn't wired can stay blank.
+- Only startup code reads `SystemSettings`. Each provider and adapter takes its own values as constructor arguments and never reads the environment itself, so tests build them with plain values.
+- moomoo login credentials live in OpenD's own configuration. Chrysos only knows where OpenD listens.
+
+## Variables
+
+The initial list; it grows with the code.
+
+| Variable              | Default                    | Secret | Used by                                                            |
+| --------------------- | -------------------------- | ------ | ------------------------------------------------------------------ |
+| `DATABASE_URL`        | none                       | Yes, it holds the password | SQLModel and Alembic                              |
+| `REDIS_URL`           | `redis://localhost:6379/0` | No     | Cache and rate limiter                                             |
+| `HISTORY_DIR`         | `./data/history`           | No     | `ParquetHistoryStore` (read-write in `worker`, read-only in `server`) |
+| `OPEND_HOST`          | `127.0.0.1`                | No     | `MoomooProvider` (Phase 1)                                         |
+| `OPEND_PORT`          | `11111`                    | No     | `MoomooProvider` (Phase 1)                                         |
+| `OPENAI_API_KEY`      | none                       | Yes    | `LLMProvider` (Phase 1, news)                                      |
+| `DISCORD_WEBHOOK_URL` | none                       | Yes, anyone holding it can post | `Notifier` (see [alerts](alerts.md#delivery)) |
+
+## Startup
+
+Each process builds its services once, at startup: `server` in its FastAPI lifespan, `worker` before its first job, and a backtest when it starts.
+
+1. Read `SystemSettings`.
+2. `build_sources(settings)` constructs the wired providers, each checking its own settings, and returns [`Sources`](market-data.md#wiring-sources). Unwired capabilities are logged.
+3. Build `MarketData(clock, sources, cache, limiter, call_log, history)`, with a `LiveClock` in `server` and `worker` and a `ReplayClock` in a backtest.
+4. `server` keeps `MarketData` on `app.state` and routes get it through a FastAPI dependency; `worker` passes it to its jobs. Nothing imports a module-level instance.
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+  settings = SystemSettings()
+  sources = build_sources(settings)
+  app.state.market_data = MarketData(clock=LiveClock(), sources=sources, ...)
+  yield
+
+
+def get_market_data(request: Request) -> MarketData:
+  return request.app.state.market_data
+```
+
+## Data model
+
+None. System settings live in the environment, not the database.
+
+## Related
+
+- [Market data](market-data.md#providers) for providers, capabilities and `Sources`
+- [Architecture](../architecture.md#configuration) for where configuration sits in the deployment
