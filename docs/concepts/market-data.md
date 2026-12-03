@@ -31,6 +31,7 @@ A provider is an adapter that translates one vendor's API into Chrysos models. P
 - `MarketDataProvider` is an abstract base class carrying the provider's `name` (`moomoo`, `yfinance`, `treasury`), which is written to the `provider` column of everything it supplies.
 - What a provider can do is split into small capability interfaces, each a `Protocol` whose methods are marked `@abstractmethod`, so a provider that forgets a method fails at startup instead of silently returning `None`.
 - A provider subclasses `MarketDataProvider` and every capability it implements. Capabilities return Chrysos models (`OptionQuote`, one contract's quote with the same fields as a [ChainSnapshot](#chainsnapshot) row; `DailyBar`; …), never vendor DataFrames.
+- `ChainSource` lists an expiry's contracts separately from pricing them, because moomoo does: its chain call returns contracts without prices and allows far fewer requests (10 per 30 seconds) than the snapshot call that prices them (60 per 30 seconds, 400 contracts each). `MarketData` caches the two for different times. A provider that returns both in one call, such as yfinance, still implements both methods.
 - Each capability is wired to exactly one provider in [`Sources`](#wiring-sources), built in one typed Python module, so the type checker verifies the wiring.
 
 ```python
@@ -43,7 +44,10 @@ class ChainSource(Protocol):
   def expirations(self, symbol: str) -> list[date]: ...
 
   @abstractmethod
-  def chain(self, symbol: str, expiry: date) -> list[OptionQuote]: ...
+  def contracts(self, symbol: str, expiry: date) -> list[OptionContract]: ...
+
+  @abstractmethod
+  def chain(self, contracts: list[OptionContract]) -> list[OptionQuote]: ...
 
 
 class MoomooProvider(MarketDataProvider, ChainSource, QuoteSource, BarSource):
@@ -144,17 +148,21 @@ The cache holds only what can be fetched or computed again for free, and can be 
 
 | Data                    | Key                                                  | Kept for |
 | ----------------------- | ---------------------------------------------------- | -------- |
-| Quote                   | `quote:{symbol}`                                     | 60 seconds during the session; until the next open after the close |
-| Expirations             | `exp:{symbol}:{market_date}`                         | Until the next open |
-| Chain fetch             | `chain:{symbol}:{expiry}:{market_date}`              | 15 minutes during the session; until the next open after the close, so screeners share it overnight |
+| Quote                   | `quote:{symbol}`                                     | 60 seconds during stock hours; until stocks next open otherwise |
+| Expirations             | `exp:{symbol}:{market_date}`                         | Until options next open |
+| Contract list           | `contracts:{symbol}:{expiry}:{market_date}`          | Until options next open |
+| Chain fetch (prices)    | `chain:{symbol}:{expiry}:{market_date}`              | 10 minutes during option hours; until options next open otherwise |
 | Daily bars (live)       | `bars:{symbol}:{market_date}`                        | Until the daily bar capture at 17:00 ET, after which history serves them |
 | Intraday bars (chart)   | `ibars:{symbol}:{interval}`                          | 60 seconds |
 | Indicator value         | `ind:{id}:{version}:{symbol}:{args_hash}:{as_of}`    | As long as its shortest-lived input when `as_of` is today; 7 days for a past `as_of` |
+| Screener results        | `screener:{id}:latest`                               | 4 days, replaced by each run (see [screener](screener.md#results)) |
 | Rate-limiter bucket     | `rl:{provider}:{endpoint}`                           | Never expires |
 
+- [Stock hours and option hours](scheduling-and-time.md#market-hours) are defined in one place and differ: stocks trade overnight, options don't.
+- Chain prices are kept for less than the 15-minute screener interval, so no run works from option prices fetched more than 10 minutes earlier.
 - A chain fetch is always a whole expiry, never a strike window, so every reader of a key gets the same complete chain. The [screener](screener.md#pipeline) limits its fetches by expiry only.
-- Redis runs without persistence. A restart empties the cache; rate-limiter buckets come back full, so the worst case is one burst up to a bucket's capacity.
-- `maxmemory` is 256 MB with the `volatile-lru` policy, so only keys with an expiry are evicted and rate-limiter buckets never are.
+- Redis runs without persistence. A restart empties the cache, the screener results and the job queue, which the [dispatcher](scheduling-and-time.md#lost-and-repeated-jobs) refills from Postgres; rate-limiter buckets come back full, so the worst case is one burst up to a bucket's capacity.
+- `maxmemory` is 256 MB with the `volatile-lru` policy, so only keys with an expiry are evicted and rate-limiter buckets never are. Screener results and queued jobs can be evicted, and both recover as they do from a restart.
 
 ## History
 
@@ -188,7 +196,7 @@ Recording starts in Phase 1, once moomoo OpenD is integrated (see the [roadmap](
 
 - The chain snapshot captures every expiry and strike, unpruned and uncleaned. It runs before the close because quotes after 16:00 are often zero or stale; data vendors snapshot at 15:45 for the same reason.
 - `underlying_price` is the spot price at fetch time, not the official close. The daily bar holds the close.
-- Each run records which tickers it targeted, captured and failed in [JobRun](scheduling-and-time.md#jobrun) `details`. The chain snapshot retries failed tickers until 15:58 and then gives up, because a missed day can't be captured after the close. The manifest lets backtests and indicators tell a failed capture from a ticker that wasn't covered.
+- Each run records which tickers it targeted, captured and failed in its [Job](scheduling-and-time.md#job) `details`. The chain snapshot retries failed tickers until 15:58 (12:58 on half days) and then gives up, because a missed day can't be captured after the close. The manifest lets backtests and indicators tell a failed capture from a ticker that wasn't covered.
 - Each capture job's targets are resolved to their current symbols through [symbol changes](#symbol-changes) first.
 - Expected volume is roughly 15 million option rows per year for about 20 watchlist tickers.
 

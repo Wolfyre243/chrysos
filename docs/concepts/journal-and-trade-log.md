@@ -91,7 +91,7 @@ One trade idea from plan to close. Created with the plan in status planned, or a
 - `user_id` → User
 - `playbook_version_id` → PlaybookVersion (entered under; management rules are checked against this version, and the playbook, structure and edge are reached through it)
 - `symbol` → Ticker (the underlying; every leg is on it)
-- `screener_result_id` → ScreenerResult (nullable, origin)
+- `screener_id` → Screener (nullable; the screener it came from, see [OQ-009](../open-questions.md#oq-009))
 - `cancelled_at` (nullable; set when a plan is dropped before any execution)
 
 ### Execution

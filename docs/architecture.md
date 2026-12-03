@@ -19,7 +19,8 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 
 **Data stores**
 - PostgreSQL: application data (users, playbooks, journal, screeners, alerts, news).
-- Redis: disposable data only, such as cached chain fetches and quotes, and the shared rate-limiter state. Anything that must survive a restart lives in Postgres or the history store. If the worker ever needs a job queue, it uses Redis as the broker.
+- Redis: disposable data only, such as cached chain fetches and quotes, each screener's latest results ([ADR 0012](adr/0012-screener-results-live-only-in-redis.md)), the shared rate-limiter state and the job queue. Anything that must survive a restart lives in Postgres or the history store.
+- Job queue: arq with Redis as its broker. Schedules are code and job records are Postgres rows, so the queue holds nothing that can't be rebuilt, and arq can be replaced (see [jobs](concepts/scheduling-and-time.md#jobs) and [ADR 0013](adr/0013-one-dispatcher-with-jobs-in-postgres.md)).
 - History store: [history](concepts/market-data.md#history) (chain snapshots and daily bars) as Parquet files, partitioned by market date and queried with DuckDB through the `HistoryStore` interface. Recorded from Phase 1; bought history lands in the same layout (see [ADR 0010](adr/0010-market-history-in-parquet.md)).
 
 ## Deployment
@@ -48,7 +49,7 @@ This list is non-exhaustive. Every external dependency sits behind an interface 
 | `BrokerProvider`     | Positions and fills (read-only)                                                                       | None yet; interface only                             |
 | `NewsSource`         | Fetch and parse news items                                                                            | Generic RSS                                          |
 | `LLMProvider`        | Summaries and digests                                                                                 | OpenAI                                               |
-| `Notifier`           | Deliver alert events and digests                                                                      | Discord webhook (shared server, public alert events only) |
+| `Channel`            | Broadcast public notifications outside the app; optional                                              | Discord webhook                                      |
 
 Broker credentials, if ever added, are read-only. Chrysos records trades and never places orders.
 
@@ -71,8 +72,9 @@ Each capability (`ChainSource`, `QuoteSource`, `BarSource`, `EarningsSource`, `F
 
 ### Notifications
 
-- Discord, behind `Notifier`: one webhook into a shared server, for public alert events only (see [alerts](concepts/alerts.md#delivery)). The webhook URL works as a credential, since anyone holding it can post, so it is set as an environment variable (`DISCORD_WEBHOOK_URL`, see [system settings](concepts/system-settings.md#variables)) rather than stored in the database.
-- In-app notifications, a second `Notifier` for private alert events, come later (see [roadmap.md](roadmap.md#future-plans)).
+- In-app notifications are rows in Postgres that the inbox reads, not an adapter (see [notifications](concepts/notifications.md#visibility-and-the-inbox)).
+- Channels broadcast public notifications outside the app. Each is optional: a self-hosted deployment turns on the ones it wants by filling in their settings, and works fully with none (see [channels](concepts/notifications.md#channels)).
+- Discord is the first channel: one webhook into a shared server. The webhook URL works as a credential, since anyone holding it can post, so it is set as an environment variable (`DISCORD_WEBHOOK_URL`, see [system settings](concepts/system-settings.md#variables)) rather than stored in the database.
 
 ### News feeds
 

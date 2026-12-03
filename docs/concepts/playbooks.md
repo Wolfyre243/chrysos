@@ -4,7 +4,7 @@ A playbook is one strategy written as rules. Each part is read by a different la
 
 - Entry rules: conditions a trade must meet, such as FF > 0.2 or no earnings between expirations. The screener screens with them, and each new trade is checked against them.
 - Sizing rules: limits such as the maximum share of the account per trade. Every entry is checked against them, and sizing over time is charted to show trading habits.
-- Management rules: when to take profit, roll or close, such as +25% or 7 DTE before the front expiry. Management triggers check open positions against them and raise alert events, which can carry a [management action](#management-actions).
+- Management rules: when to take profit, roll or close, such as +25% or 7 DTE before the front expiry. Management triggers check open positions against them and raise notifications, which can carry a [management action](#management-actions).
 - Leg selection: the trade's structure and how its expiries and strikes are picked, used to pre-fill entry and to tell the screener which part of the chain to fetch.
 
 All of these rules use the shared format described in [rule-engine.md](rule-engine.md). A pre-trade checklist is planned for after Phase 1 (see the [roadmap](../roadmap.md)).
@@ -373,10 +373,10 @@ A management rule can carry an optional `action`: what the playbook says to do w
 
 Chrysos never places orders, so an action is still a reminder. It adds two things:
 
-- The alert event shows the action, such as "Roll front expiry". Opening it pre-fills the trade log: the legs to close and, for a roll, new legs picked by the edge's selectors. The user corrects the prices to the real fills and saves.
+- The notification shows the action, such as "Roll front expiry". Opening it pre-fills the trade log: the legs to close and, for a roll, new legs picked by the edge's selectors. The user corrects the prices to the real fills and saves.
 - The weekly review can compare what the user did with what the playbook said.
 
-A management rule without an `action` is a plain reminder: the alert event only says the rule fired. `action` is allowed only on management rules. Validation checks that every structure the block applies to supports the action and that its args name real slots, so an add-on can only use `close` unless it declares its structures ([ADR 0006](../adr/0006-per-leg-checks-use-trade-summary-fields.md)).
+A management rule without an `action` is a plain reminder: the notification only says the rule fired. `action` is allowed only on management rules. Validation checks that every structure the block applies to supports the action and that its args name real slots, so an add-on can only use `close` unless it declares its structures ([ADR 0006](../adr/0006-per-leg-checks-use-trade-summary-fields.md)).
 
 ## Add-ons
 
@@ -502,7 +502,7 @@ Every save applies immediately. A save can change the structure, the edge, the a
 
 - One save is one version. The editor keeps unsaved edits as a draft, and saving writes a single new version covering everything that changed, with an optional note. A save that changes nothing creates no version.
 - A version points at one block version for its structure, one for its edge and one for each add-on, and holds the param values the user set. Nothing is copied from the blocks.
-- If the latest version isn't referenced yet (no position or screener run points at it), saving amends it in place instead of adding another version, so a burst of tweaks doesn't pile up versions. Once anything references a version, it is frozen.
+- If the latest version isn't referenced yet (no position points at it), saving amends it in place instead of adding another version, so a burst of tweaks doesn't pile up versions. Once anything references a version, it is frozen.
 - The current version is the one with the highest number. There is no revert; to go back, the user sets the old values again and saves.
 - Each position records the version it was entered under and is always managed under it. Its management rules and alerts keep using the rules it was entered with, so editing a playbook never rewrites the rules of a trade in progress. New entries and screener runs use the current version.
 
@@ -516,7 +516,7 @@ When a deploy bumps a block, the deploy is the decision:
 
 - Each playbook whose current version uses an older version of a bumped block gets one `block_update` version, pointing at the new block versions and keeping its param values. One version covers every block bumped in that deploy, and the weekly review lists it under what changed that week.
 - Because playbooks hold only blocks and param values, an update always applies cleanly. The only leftover is an orphaned param value when a param is removed (see [values](#values-on-a-playbook-version)), and updates that would break a playbook are refused at startup (see [block versions](#block-versions)).
-- Screeners have no version of their own: each run uses its playbook's current version and records it on the run, so a screener picks up the update on its next run.
+- Screeners have no version of their own: each run uses its playbook's current version and records it on the run's job, so a screener picks up the update on its next run.
 - Open positions stay on the version they were entered under.
 
 ## Public playbooks
@@ -527,7 +527,7 @@ A playbook is private by default. Its owner can make it public, like a [watchlis
 - Only the owner edits a public playbook. Edits and block updates apply to everyone using it, while each open position stays on the version it was entered under.
 - A user who wants different settings creates their own playbook, usually from the same [preset](#presets). There is no fork or follow link between playbooks.
 - Once another user has a position on a public playbook, it can't be made private or deleted, so their trades always point at something they can see. The owner archives it instead (`is_active = false`): no new entries and no screener, but existing references still resolve. A public playbook nobody else has used can be switched back to private or deleted freely.
-- A public playbook can have one public screener, whose hits go to the shared Discord server (see [screener](screener.md#public-and-private-screeners)).
+- A public playbook can have one public screener, whose hits are broadcast to the deployment's [channels](notifications.md#channels) (see [screener](screener.md#public-and-private-screeners)).
 
 ## Data model
 
@@ -607,7 +607,7 @@ A user's playbook. Identity only: what it is made of lives on its versions, and 
 - `is_active` (false when archived: no new entries or screener runs)
 
 ### PlaybookVersion
-One saved state of a playbook. Frozen once a position or screener run references it; until then a later save amends it in place.
+One saved state of a playbook. Frozen once a position references it; until then a later save amends it in place.
 - `id`
 - `playbook_id` → Playbook
 - `number`
@@ -629,7 +629,7 @@ The add-ons a playbook version uses. Primary key (`playbook_version_id`, `addon_
 
 - [Rule engine](rule-engine.md) for the rule format, fields, operands and slots
 - [Screener](screener.md), [journal and trade log](journal-and-trade-log.md) and [weekly review](weekly-review.md), which all read playbooks
-- [Alerts](alerts.md) for management triggers and the events they raise
+- [Notifications](notifications.md) for management triggers and the notifications they raise
 - [Users and access](users-and-access.md) for what public playbooks share and what stays private
 - [PlaybookSuggestion](weekly-review.md#playbooksuggestion), findings about a playbook shown in the weekly review
 - [ADR 0001](../adr/0001-public-playbooks-without-change-proposals.md) for why there are no change proposals or forks

@@ -26,7 +26,7 @@ It is meant to replace paid tools such as Unusual Whales at close to zero cost. 
 - [Market data](docs/concepts/market-data.md) and [analytics](docs/concepts/analytics.md) supply the numbers those rules read.
 - The [screener](docs/concepts/screener.md) finds candidates that match a playbook.
 - The [journal and trade log](docs/concepts/journal-and-trade-log.md) record the plan and what actually happened in each trade.
-- [News and digests](docs/concepts/news-and-digests.md) and [alerts](docs/concepts/alerts.md) watch for things that need the user's attention.
+- [News and digests](docs/concepts/news-and-digests.md) and [alerts](docs/concepts/notifications.md#alerts) watch for things that need the user's attention.
 - The [weekly review](docs/concepts/weekly-review.md) grades each trade's process and turns findings into suggestions for the user to apply to their playbooks.
 - [Users and access](docs/concepts/users-and-access.md) and [scheduling and time](docs/concepts/scheduling-and-time.md) cover the cross-cutting rules.
 

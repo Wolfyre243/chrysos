@@ -4,7 +4,7 @@ Learning from the user's own trades.
 
 ## Weekly review
 
-Scheduled, mostly generated, and about 15 minutes long. The review is private, so its reminder is an in-app notification once those exist; until then the review shows as due in the app.
+Scheduled, mostly generated, and about 15 minutes long. The review is private, so its reminder is a private [notification](notifications.md). Until the inbox exists in Phase 1, the review only shows as due in the app.
 
 - Shows results and rule adherence by playbook, structure and edge.
 - The user grades each closed trade's process from A to F. Grades are crossed with outcome: a good process with a loss counts as variance, and a bad process with a win is flagged hardest.

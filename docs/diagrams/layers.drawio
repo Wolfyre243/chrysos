@@ -81,7 +81,7 @@
                         <mxPoint x="600" y="680" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="kbqKkKqFC3r9i5LNO8T3-20" connectable="0" parent="kbqKkKqFC3r9i5LNO8T3-19" style="edgeLabel;resizable=0;html=1;;align=center;verticalAlign=middle;" value="fires an alert on hit" vertex="1">
+                <mxCell id="kbqKkKqFC3r9i5LNO8T3-20" connectable="0" parent="kbqKkKqFC3r9i5LNO8T3-19" style="edgeLabel;resizable=0;html=1;;align=center;verticalAlign=middle;" value="raises a notification on hit" vertex="1">
                     <mxGeometry relative="1" x="0.669" as="geometry">
                         <mxPoint x="-110" y="-14" as="offset"/>
                     </mxGeometry>

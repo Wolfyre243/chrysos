@@ -4,7 +4,7 @@
 
 **Public playbook**: a playbook its owner has shared with all users. Anyone can journal trades against it; only the owner edits it. The trades made with it stay private. See [playbooks](../concepts/playbooks.md#public-playbooks).
 
-**Public screener**: the one screener a public playbook may have, run by the playbook's owner. Its hits are shared and posted to the Discord server. See [screener](../concepts/screener.md#public-and-private-screeners).
+**Public screener**: the one screener a public playbook may have, run by the playbook's owner. Its hits are shared with every user and broadcast to channels. See [screener](../concepts/screener.md#public-and-private-screeners).
 
 **Block update**: a playbook version written automatically when a deploy bumps the version of a structure, edge or add-on the playbook uses. One per playbook per deploy. Screeners pick it up on their next run; open positions stay on the version they were entered under.
 
@@ -56,9 +56,9 @@
 
 **Requirement**: a rule read together with the rest of its rule set, all of which must be true. The screener and soft enforcement read rules this way. The feature decides how a rule is read; the rule itself only states a fact.
 
-**Trigger**: a rule read on its own, whose true result makes Chrysos act, such as a management rule raising an alert event. Management triggers and alerts read rules this way.
+**Trigger**: a rule read on its own, whose true result makes Chrysos act, such as a management rule raising a notification. Management triggers and alerts read rules this way.
 
-**Management action**: what a management rule says to do when it fires, such as close the position or roll the front expiry. Shown on the alert event and used to pre-fill the trade log; Chrysos never places the order. A management rule without one is a plain reminder.
+**Management action**: what a management rule says to do when it fires, such as close the position or roll the front expiry. Shown on the notification and used to pre-fill the trade log; Chrysos never places the order. A management rule without one is a plain reminder.
 
 **Custom rule**: a screener's own rule, added to its playbook's entry rules to narrow that screener's results. Never read by soft enforcement or management triggers. Avoid: *add-on*, *extra rule*, *filter*.
 
@@ -66,15 +66,25 @@
 
 **Indicator**: a value Chrysos calculates with its own versioned formula, such as forward factor or P/E. Any calculation a rule needs is an indicator. See [analytics](../concepts/analytics.md#indicator-registry).
 
-**Alert**: a user's standing watch: a scope, a cooldown and rules each read as a trigger. Avoid: *alert rule*.
+**Alert**: a user's standing watch: a scope, a cooldown and rules each read as a trigger. When one of its triggers fires, it raises a notification. Avoid: *alert rule*.
 
-**Alert event**: one thing the user is told about, raised by an alert, a management trigger, high-importance news, a screener run or a reminder. Public or private.
+**Notification**: one thing the user is told about, raised by an alert, a management trigger, high-importance news, a screener run, a digest or a reminder. Public or private. Avoid: *alert event*.
+
+**Channel**: an optional outside service that public notifications are broadcast to, such as a Discord server. Each deployment chooses which channels it uses, if any. The in-app inbox isn't a channel. Avoid: *notifier*.
 
 **Provider**: an outside service Chrysos reads market data from, such as moomoo, yfinance or the US Treasury. Every value it supplies is stored with the provider's name. See [market data](../concepts/market-data.md#providers). Avoid: *vendor* (the company behind it), *data source*, *feed* (news has feeds).
 
 **Capability**: one kind of market data a provider can supply, such as option chains, quotes or daily bars. Each capability is served by one provider, with no fallback to another, so history never mixes providers within a capability. A capability no provider serves yet is *unwired*, and reads of it are unknown.
 
-**Market date**: the US trading day a piece of market data belongs to, in `America/New_York`. History is keyed by market date, not by the time it was fetched.
+**Market date**: the US trading day a piece of market data belongs to. It runs from 21:00 the evening before to 20:00, in `America/New_York`. History is keyed by market date, not by the time it was fetched. Avoid: *trade date*.
+
+**Regular hours**: the main US trading session, 09:30 to 16:00 `America/New_York`.
+
+**Stock hours**: all the time US stocks trade, 23 hours a day and five days a week, overnight included.
+
+**Option hours**: the time Chrysos treats option prices as live. The same as regular hours.
+
+**Stale quote**: a price too old to be taken as current. Results computed from one are shown with a warning.
 
 **History**: market data Chrysos records and never throws away, such as chain snapshots and daily bars. The source of truth for lookback indicators and backtests. Avoid: *cache* (cached data can be thrown away at any time).
 
@@ -85,6 +95,10 @@
 **Daily bar**: one trading day's open, high, low, close and volume for a stock, as traded, with no adjustment for splits or dividends. Part of history. Avoid: *price bar*, *candle*.
 
 **Capture job**: a scheduled job that records history, such as the chain snapshot shortly before the close or the daily bars after it. Only capture jobs and hand-run imports write history; reading data never does.
+
+**Job type**: a kind of background work Chrysos does, defined in code with its schedule, such as the chain snapshot, a screener run or the trigger check.
+
+**Job**: one run of a job type, for one schedule slot. Every job is recorded, including failed and missed ones, so a gap is always visible. Avoid: *job run*, *task*.
 
 **Corporate action**: an event that changes a stock's shares, price history or symbol, such as a dividend, a split or a rename. Adjusted prices are worked out from corporate actions rather than stored.
 

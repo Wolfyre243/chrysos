@@ -16,7 +16,7 @@ One pydantic-settings class, `SystemSettings`, reads environment variables and t
 
 - `.env` is never committed. `.env.example` is, listing every variable with its default, or blank for secrets. Docker Compose reads the same `.env`.
 - Non-secrets have defaults that work in development, so a fresh checkout boots once its secrets are filled in.
-- Secrets are optional in the schema. Whatever uses one checks for it in its constructor, so a wired provider or adapter with a missing secret stops the process at startup instead of failing on its first call. A secret for something that isn't wired can stay blank.
+- Secrets are optional in the schema. Whatever uses one checks for it in its constructor, so a wired provider or adapter with a missing secret stops the process at startup instead of failing on its first call. A secret for something that isn't wired can stay blank. [Channels](notifications.md#channels) are the exception: they aren't wired, so a blank secret turns the channel off, which is logged at startup.
 - Only startup code reads `SystemSettings`. Each provider and adapter takes its own values as constructor arguments and never reads the environment itself, so tests build them with plain values.
 - moomoo login credentials live in OpenD's own configuration. Chrysos only knows where OpenD listens.
 
@@ -27,12 +27,12 @@ The initial list; it grows with the code.
 | Variable              | Default                    | Secret | Used by                                                            |
 | --------------------- | -------------------------- | ------ | ------------------------------------------------------------------ |
 | `DATABASE_URL`        | none                       | Yes, it holds the password | SQLModel and Alembic                              |
-| `REDIS_URL`           | `redis://localhost:6379/0` | No     | Cache and rate limiter                                             |
+| `REDIS_URL`           | `redis://localhost:6379/0` | No     | Cache, rate limiter and job queue                                  |
 | `HISTORY_DIR`         | `./data/history`           | No     | `ParquetHistoryStore` (read-write in `worker`, read-only in `server`) |
 | `OPEND_HOST`          | `127.0.0.1`                | No     | `MoomooProvider` (Phase 1)                                         |
 | `OPEND_PORT`          | `11111`                    | No     | `MoomooProvider` (Phase 1)                                         |
 | `OPENAI_API_KEY`      | none                       | Yes    | `LLMProvider` (Phase 1, news)                                      |
-| `DISCORD_WEBHOOK_URL` | none                       | Yes, anyone holding it can post | `Notifier` (see [alerts](alerts.md#delivery)) |
+| `DISCORD_WEBHOOK_URL` | none (Discord off)         | Yes, anyone holding it can post | The Discord [channel](notifications.md#channels) |
 
 ## Startup
 
@@ -41,7 +41,8 @@ Each process builds its services once, at startup: `server` in its FastAPI lifes
 1. Read `SystemSettings`.
 2. `build_sources(settings)` constructs the wired providers, each checking its own settings, and returns [`Sources`](market-data.md#wiring-sources). Unwired capabilities are logged.
 3. Build `MarketData(clock, sources, cache, limiter, call_log, history)`, with a `LiveClock` in `server` and `worker` and a `ReplayClock` in a backtest.
-4. `server` keeps `MarketData` on `app.state` and routes get it through a FastAPI dependency; `worker` passes it to its jobs. Nothing imports a module-level instance.
+4. `worker` also calls `build_channels(settings)`, since notifications are raised by its jobs.
+5. `server` keeps `MarketData` on `app.state` and routes get it through a FastAPI dependency; `worker` passes it to its jobs. Nothing imports a module-level instance.
 
 ```python
 @asynccontextmanager

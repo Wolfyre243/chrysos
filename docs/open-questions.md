@@ -4,7 +4,7 @@ Single source of truth for deferred decisions and unresolved questions.
 Only **live** questions are kept here. Never reuse IDs; Pick the next number above the highest ever used
 (see `Last ID used`), even after entries are removed.
 
-**Last ID used:** OQ-008
+**Last ID used:** OQ-010
 
 ## Index
 
@@ -18,6 +18,8 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 | [OQ-006](#oq-006) | Does moomoo OpenD meet Chrysos's data needs?                     | market-data | open   | Before OpenD replaces yfinance in Phase 1          |
 | [OQ-007](#oq-007) | Which news sources replace Reuters, and what is the final list?  | news        | open   | Before news is built in Phase 1                    |
 | [OQ-008](#oq-008) | What happens to saved rules when an indicator's args change?    | rule-engine | open   | Before the rule engine is implemented              |
+| [OQ-009](#oq-009) | How is a position linked to the screener hit it came from?       | screener    | open   | Before self-analytics or the shadow portfolio is designed |
+| [OQ-010](#oq-010) | Which extended sessions does Chrysos cover, and can its providers supply them? | scheduling | open | Before screeners and alerts are built in Phase 1 |
 
 ---
 
@@ -31,7 +33,7 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 
 - **Status:** open
 - **Raised:** 2026-11-17
-- **Area:** [rule-engine](concepts/rule-engine.md#evaluation), [screener](concepts/screener.md), [alerts](concepts/alerts.md), [journal](concepts/journal-and-trade-log.md#soft-enforcement)
+- **Area:** [rule-engine](concepts/rule-engine.md#evaluation), [screener](concepts/screener.md), [alerts](concepts/notifications.md#alerts), [journal](concepts/journal-and-trade-log.md#soft-enforcement)
 - **Context:** The evaluation subject says what a rule is about. The screener, soft enforcement, management triggers and alerts each have to build one and read from it in code. Field groups and `EvalContext.subject` already assume one.
 - **Why deferred:** The rule format and evaluator semantics are settled without it. Only the code that builds subjects depends on it, and none exists yet.
 - **Revisit when:** Before the rule engine is implemented. The session should produce a worked example of each feature in code.
@@ -98,7 +100,7 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Raised:** 2026-10-21
 - **Area:** [architecture](architecture.md#moomoo-opend), [market-data](concepts/market-data.md), [roadmap](roadmap.md)
 - **Context:** OpenD is the long-term `MarketDataProvider`. Unverified:
-  - its request limits for chain and snapshot calls, and whether the 15:45 chain snapshot of about 20 to 40 tickers fits before 15:58;
+  - whether its documented limits (chain calls: 10 per 30 seconds; snapshots: 60 per 30 seconds, 400 codes each) hold in practice, whether the 15:45 chain snapshot of about 20 to 40 tickers fits before 15:58, and how many option screeners fit into 15 minutes;
   - whether the account is entitled to live US options quotes (OPRA);
   - whether it provides fundamentals and consensus earnings estimates (if not, `EarningsSource` and `FundamentalsSource` need another provider);
   - the units of its greeks (theta per day or per year, vega per point or per 1.00), so the adapter can convert them to the [standard units](concepts/market-data.md#standard-units);
@@ -133,4 +135,30 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Why deferred:** No indicators or saved rules exist yet. It only matters once a shipped indicator's args change.
 - **Revisit when:** Before the rule engine is implemented.
 - **Options considered:** A) Args are never changed in a breaking way: an incompatible change ships as a new indicator id, like rule keys. B) Only additive changes, and every new arg has a default. C) The deploy that changes the args migrates saved rules, including old block versions. D) Every saved rule is checked at startup, and a rule that no longer matches evaluates as unknown and its owner is told.
+- **Proposed ADR:** _none yet_
+
+<a id="oq-009"></a>
+
+### OQ-009: How is a position linked to the screener hit it came from?
+
+- **Status:** open
+- **Raised:** 2026-12-01
+- **Area:** [journal-and-trade-log](concepts/journal-and-trade-log.md#position), [screener](concepts/screener.md#results), [ADR 0012](adr/0012-screener-results-live-only-in-redis.md)
+- **Context:** Screener hits are no longer stored in Postgres, so a position can't point at one. For now it has a nullable `screener_id`.
+- **Why deferred:** The trade plan and entry snapshot already keep the legs and indicator values, and nothing reads the link yet.
+- **Revisit when:** Before self-analytics or the Phase 2 shadow portfolio is designed, whichever comes first.
+- **Options considered:** A) `screener_id` only. B) Also copy the whole hit onto the position. C) Point at the notification that announced the hit.
+- **Proposed ADR:** _none yet_
+
+<a id="oq-010"></a>
+
+### OQ-010: Which extended sessions does Chrysos cover, and can its providers supply them?
+
+- **Status:** open
+- **Raised:** 2026-12-01
+- **Area:** [scheduling-and-time](concepts/scheduling-and-time.md#market-hours), [screener](concepts/screener.md#when-screeners-run), [alerts](concepts/notifications.md#the-trigger-check)
+- **Context:** The design assumes 23/5 stock trading (planned for 2026-12-06), and option prices only in regular hours. Unverified: whether moomoo and yfinance supply overnight quotes with a usable quote time, how holidays and half days affect the overnight session, and whether to cover the option sessions Cboe added before and after regular hours for about 30 symbols in October 2026.
+- **Why deferred:** Nothing runs overnight until Phase 1, and every session time is a constant in `market_hours.py`.
+- **Revisit when:** Before screeners and alerts are built in Phase 1.
+- **Options considered:** none yet
 - **Proposed ADR:** _none yet_

@@ -16,7 +16,7 @@ Articles are deduplicated and tagged with tickers without an LLM. The LLM never 
 
 ## Session digests
 
-Four a day at the start of each US session (pre-market, regular, post-market, overnight). Each covers the user's relevant news, notable price moves, and open positions against their management rules. The rules produce the suggestions; the LLM only writes the summary around them. Digests are private, so they are read in the app and never posted to the shared Discord server; pushing them as notifications waits for in-app notifications (see [alerts](alerts.md#delivery)).
+Four a day at the start of each US session (pre-market, regular, post-market, overnight). Each covers the user's relevant news, notable price moves, and open positions against their management rules. The rules produce the suggestions; the LLM only writes the summary around them. Digests are private, so they are read in the app and never broadcast to a channel. A finished digest raises a private [notification](notifications.md).
 
 ## LLM budget
 
@@ -86,5 +86,5 @@ For the monthly budget guard.
 
 ## Related
 
-- [Alerts](alerts.md) for high-importance news alert events, digest delivery, and which alert events are public
+- [Notifications](notifications.md) for news and digest notifications, and which are public
 - [Scheduling and time](scheduling-and-time.md) for news polling and digest jobs

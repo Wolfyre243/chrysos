@@ -28,10 +28,10 @@ Index of the entities to model in the ERD. Each entity's attributes live on the 
 | Rules                 | [rule-engine](../concepts/rule-engine.md#data-model)              | [Rule](../concepts/rule-engine.md#rule) *(value object)*, [Field](../concepts/rule-engine.md#field) *(code)*                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Journal and trade log | [journal-and-trade-log](../concepts/journal-and-trade-log.md#data-model) | [Note](../concepts/journal-and-trade-log.md#note), [PositionNote](../concepts/journal-and-trade-log.md#positionnote), [NoteTicker](../concepts/journal-and-trade-log.md#noteticker), [NoteTag](../concepts/journal-and-trade-log.md#notetag), [TradePlan](../concepts/journal-and-trade-log.md#tradeplan), [Position](../concepts/journal-and-trade-log.md#position), [Execution](../concepts/journal-and-trade-log.md#execution), [ExecutionLeg](../concepts/journal-and-trade-log.md#executionleg), [TradeFeeling](../concepts/journal-and-trade-log.md#tradefeeling), [EntrySnapshot](../concepts/journal-and-trade-log.md#entrysnapshot), [RuleViolation](../concepts/journal-and-trade-log.md#ruleviolation), [position_summary](../concepts/journal-and-trade-log.md#position_summary) *(view)* |
 | Weekly review         | [weekly-review](../concepts/weekly-review.md#data-model)          | [WeeklyReview](../concepts/weekly-review.md#weeklyreview), [TradeGrade](../concepts/weekly-review.md#tradegrade), [PlaybookSuggestion](../concepts/weekly-review.md#playbooksuggestion)                                                                                                                                                                                                                                                                                                                                            |
-| Screeners             | [screener](../concepts/screener.md#data-model)                    | [Screener](../concepts/screener.md#screener-1), [ScreenerRun](../concepts/screener.md#screenerrun), [ScreenerResult](../concepts/screener.md#screenerresult)                                                                                                                                                                                                                                                                                                                     |
+| Screeners             | [screener](../concepts/screener.md#data-model)                    | [Screener](../concepts/screener.md#screener-1) |
 | News and digests      | [news-and-digests](../concepts/news-and-digests.md#data-model)    | [NewsSource](../concepts/news-and-digests.md#newssource), [NewsArticle](../concepts/news-and-digests.md#newsarticle), [ArticleTicker](../concepts/news-and-digests.md#articleticker), [Digest](../concepts/news-and-digests.md#digest), [DigestArticle](../concepts/news-and-digests.md#digestarticle), [LLMUsage](../concepts/news-and-digests.md#llmusage)                                                                                                                 |
-| Alerts                | [alerts](../concepts/alerts.md#data-model)                        | [Alert](../concepts/alerts.md#alert), [TriggerState](../concepts/alerts.md#triggerstate), [AlertEvent](../concepts/alerts.md#alertevent), [NotificationDelivery](../concepts/alerts.md#notificationdelivery)                                                                                                                                                                                                                                                                                                                 |
-| Scheduling            | [scheduling-and-time](../concepts/scheduling-and-time.md#data-model) | [JobRun](../concepts/scheduling-and-time.md#jobrun)                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Notifications         | [notifications](../concepts/notifications.md#data-model)       | [Notification](../concepts/notifications.md#notification), [Alert](../concepts/notifications.md#alert), [TriggerState](../concepts/notifications.md#triggerstate) |
+| Scheduling            | [scheduling-and-time](../concepts/scheduling-and-time.md#data-model) | [Job](../concepts/scheduling-and-time.md#job) |
 | System                | this page                                                         | [AppSetting](#appsetting)                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## Relationships
@@ -55,7 +55,7 @@ erDiagram
   Position ||--o{ PositionNote : "linked by"
 
   PlaybookVersion ||--o{ Position : "entered under"
-  ScreenerResult |o--o{ Position : originates
+  Screener |o--o{ Position : originates
   Position ||--o| TradePlan : "planned by"
   Position ||--o{ Execution : has
   Execution ||--o{ ExecutionLeg : has
@@ -71,9 +71,6 @@ erDiagram
   PlaybookVersion |o--o{ PlaybookSuggestion : "acted on in"
 
   Playbook ||--o{ Screener : "screened by"
-  Screener ||--o{ ScreenerRun : runs
-  PlaybookVersion ||--o{ ScreenerRun : "run with"
-  ScreenerRun ||--o{ ScreenerResult : finds
 
   NewsSource ||--o{ NewsArticle : publishes
   NewsArticle ||--o{ ArticleTicker : "tagged with"
@@ -84,11 +81,10 @@ erDiagram
   Alert |o--o{ TriggerState : "watched by"
   Position |o--o{ TriggerState : "watched by"
   BlockVersion |o--o{ TriggerState : "rule from"
-  TriggerState |o--o{ AlertEvent : raises
-  NewsArticle |o--o{ AlertEvent : about
-  ScreenerRun |o--o| AlertEvent : batches
-  AlertEvent |o--o{ NotificationDelivery : "delivered by"
-  Digest |o--o{ NotificationDelivery : "delivered by"
+  TriggerState |o--o{ Notification : raises
+  Screener |o--o{ Notification : raises
+  NewsArticle |o--o{ Notification : about
+  Digest |o--o| Notification : "announced by"
 ```
 
 ## AppSetting

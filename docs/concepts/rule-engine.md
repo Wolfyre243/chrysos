@@ -7,9 +7,9 @@ Chrysos has one rule format and one evaluator. Rules are written, stored and exp
 | [Screener](screener.md) | Its playbook's entry rules, plus its own custom rules | The blocks of the playbook's current version; screener | Requirements |
 | [Soft enforcement](journal-and-trade-log.md#soft-enforcement) | The playbook's entry and sizing rules | The blocks of the playbook version the position is entered under | Requirements |
 | Management triggers | The playbook's management rules | The blocks of the playbook version the position was entered under | Triggers |
-| [Alerts](alerts.md) | The alert's own rules | Alert | Triggers |
+| [Alerts](notifications.md#alerts) | The alert's own rules | Alert | Triggers |
 
-News, screener-hit and reminder alert events evaluate no rules.
+News, digest and reminder notifications evaluate no rules.
 
 The sections below build up from what a rule can read (fields and indicators), to operands and conditions, to rules and rule sets. They then cover how features read results, unknown values, evaluation and validation, and end with a screener run that puts it together.
 
@@ -41,7 +41,7 @@ A field's id is its group's `prefix` plus its name, such as `ticker.price`, so i
 
 | Group | Subject | Read on | Example fields |
 | --- | --- | --- | --- |
-| `ticker` | ticker | | `price`, `avg_volume_20d`, `option_volume_20d`, `next_earnings_date` |
+| `ticker` | ticker | | `price`, `day_change_ratio`, `avg_volume_20d`, `option_volume_20d`, `next_earnings_date` |
 | `expiry` | trade | one expiry slot | `date`, `dte` |
 | `leg` | trade | one leg | `strike`, `option_type`, `side`, `mark`, `iv`, `delta`, `open_interest` |
 | `trade` | trade | | `net_debit`, `max_loss`, `quantity`, `min_leg_open_interest`, `max_leg_spread_ratio` |
@@ -207,16 +207,16 @@ A block rule names its thresholds as params (`{ "kind": "param", "id": "ff_min" 
 
 ### Management actions
 
-A management rule can say what to do when it fires with an optional `action`, using the same `id` and `args` shape as a selector: `{ "id": "close" }`, or `{ "id": "roll", "args": { "expiry": "front" } }` to roll every leg on that expiry slot. Chrysos never places orders: the action is shown on the alert event and pre-fills the trade log. `close` works on every structure; other actions only on structures that implement them. Without an `action`, the rule is a plain reminder. See [management actions](playbooks.md#management-actions).
+A management rule can say what to do when it fires with an optional `action`, using the same `id` and `args` shape as a selector: `{ "id": "close" }`, or `{ "id": "roll", "args": { "expiry": "front" } }` to roll every leg on that expiry slot. Chrysos never places orders: the action is shown on the notification and pre-fills the trade log. `close` works on every structure; other actions only on structures that implement them. Without an `action`, the rule is a plain reminder. See [management actions](playbooks.md#management-actions).
 
 ## How features read results
 
 A rule only states a fact: it comes out true, false or unknown. The feature decides what that means, in one of two ways:
 
 - Requirements: the rule set is read together, and every enabled rule must be true, like one `and` over all of them. The screener keeps a ticker only if all pass. Soft enforcement records a violation for each rule that is false.
-- Triggers: each rule is read on its own, and a true result makes Chrysos act. Management triggers and alerts raise one alert event per rule that fires, with its own message, and none waits on the others. There is no overall verdict, because which rule fired matters: taking profit and exiting on DTE lead to different messages.
+- Triggers: each rule is read on its own, and a true result makes Chrysos act. Management triggers and alerts raise one notification per rule that fires, with its own message, and none waits on the others. There is no overall verdict, because which rule fired matters: taking profit and exiting on DTE lead to different messages.
 
-A trigger fires when it becomes true, can't fire again until it has been false and its cooldown has passed, and ignores unknown results ([ADR 0005](../adr/0005-triggers-fire-on-becoming-true.md)). The cooldown belongs to whatever raises the alert event, never to the rule (see [alerts](alerts.md#triggers)).
+A trigger fires when it becomes true, can't fire again until it has been armed again (normally by a false result) and its cooldown has passed, and ignores unknown results ([ADR 0005](../adr/0005-triggers-fire-on-becoming-true.md)). The cooldown belongs to whatever raises the notification, never to the rule (see [alerts](notifications.md#triggers)).
 
 ## Unknown and null
 
@@ -247,6 +247,15 @@ What each feature does with unknown:
 
 - Triggers: unknown never fires and doesn't count as false.
 
+### Option prices outside option hours
+
+Outside [option hours](scheduling-and-time.md#market-hours), the latest option prices are left over from the last session. Two features must not act on them, so they evaluate with `live_option_prices` off in the context, and every operand that needs an option price is unknown:
+
+- the [trigger check](notifications.md#the-trigger-check), outside option hours;
+- a [stock screener](screener.md#when-screeners-run), outside the option screener window.
+
+An operand needs an option price if it requires `chain`, or if it is a price-based field of an option leg, or of a trade or position that has one (`leg.mark`, `position.pnl`). `expiry.dte` and `position.days_held` don't, so an option position's "7 DTE" rule still works at any hour.
+
 ## Evaluation
 
 `evaluate(condition, ctx)` walks the tree and returns an outcome: true, false or unknown. The context carries the subject the rule is about, the params and access to the data layer:
@@ -257,6 +266,7 @@ class EvalContext:
   subject: Subject  # what the rule is about (see OQ-001)
   params: dict[str, Value]  # resolved params (set values over defaults); {} otherwise
   data: MarketData  # cached quotes, chains, earnings, positions
+  live_option_prices: bool = True  # off: operands needing one are unknown
 ```
 
 > Open: see [OQ-001](../open-questions.md#oq-001)
@@ -273,7 +283,7 @@ Screener custom rules and alert rules are checked when they are saved. Block rul
 2. Every field exists in the catalog and is available on the rule set's subject. A `trade.*` field a structure calculates must be exposed by the structure.
 3. Every indicator exists in the registry, its args match its `args_schema`, and it gives a scalar: a scalar indicator has no `output`, and any other names one of its declared scalars.
 4. Every param is declared in the `params_schema` of the rule's own block. Custom rules and alerts can't use params.
-5. Every slot exists on the structure: an `expiry` operand or an `expiry.*` field names one of its expiry slots, and a `leg` operand or a `leg.*` field names one of its legs. A leg field with `instruments` fits the leg's instrument. Add-on rules can't use slots unless the add-on declares its structures, and alerts can't use them at all.
+5. Every slot exists on the structure: an `expiry` operand or an `expiry.*` field names one of its expiry slots, and a `leg` operand or a `leg.*` field names one of its legs. A leg field with `instruments` fits the leg's instrument. Add-on rules can't use slots unless the add-on declares its structures, and alerts can't use them at all. An alert can read `position.*` fields only if its scope is `positions`.
 6. Each operator fits the types and units of its operands: no `gt` on a bool, no comparing a ratio with days, and `in_array` values match the type of its `operand`.
 7. Only management rules carry an `action`. The structure supports it, and its args name real slots.
 
@@ -292,19 +302,19 @@ Alice owns the public "FF calendar" playbook. Its current version, 42, uses the 
 | `forward_factor` | `no_earnings_between_expiries` | Next earnings date not between the two expiries | 2 (reads expiry slots) |
 | `forward_factor` | `ff_above_min` | Forward factor > `ff_min` (0.2) | 2 (needs a chain) |
 
-Bob has a private screener on her playbook with two custom rules: `price_below_300` (stage 1) and `ff_above_0_3`, forward factor above 0.3 (stage 2). A nightly run of Bob's screener works like this:
+Bob has a private screener on her playbook with two custom rules: `price_below_300` (stage 1) and `ff_above_0_3`, forward factor above 0.3 (stage 2). A run of Bob's screener works like this:
 
-1. The `ScreenerRun` records `playbook_version_id = 42` and a copy of Bob's custom rules, which freezes both for this run.
+1. The run's [job](scheduling-and-time.md#job) records `playbook_version_id = 42`.
 2. Stage 1 evaluates the stage 1 rules for the whole universe: Alice's price and volume rules and Bob's price rule. 600 tickers become 80.
 3. Stage 2 runs only on those 80. The edge's selectors pick legs for each one (for AMZN, say, front 2026-12-18 and back 2027-01-15, both 210 calls). The engine fetches just those chains and evaluates the stage 2 rules. AMZN's forward factor is 0.34, which passes both `> 0.2` and `> 0.3`; AAPL's 0.27 passes Alice's rule but not Bob's.
-4. Each ticker that passes every rule is saved as a `ScreenerResult` with its proposed legs, its indicator metrics and a rank.
+4. Each ticker that passes every rule becomes a hit in the screener's [latest results](screener.md#results), with its proposed legs, its indicator metrics and a rank. If AMZN hasn't been announced by this screener today, the run raises a notification for it.
 
 ## Data model
 
 Table conventions and the index of all entities are in [data-model.md](../references/data-model.md).
 
 ### Rule
-*(value object, stored as JSON)* One named condition inside a rule set. Block rule sets (`entry_rules`, `sizing_rules`, `management_rules`) live in block files and in [BlockVersion](playbooks.md#blockversion)`.content`; Screener and ScreenerRun hold `custom_rules`, and Alert holds `rules`.
+*(value object, stored as JSON)* One named condition inside a rule set. Block rule sets (`entry_rules`, `sizing_rules`, `management_rules`) live in block files and in [BlockVersion](playbooks.md#blockversion)`.content`; Screener holds `custom_rules`, and Alert holds `rules`.
 - `key` (snake_case, unique within its owner, never renamed or reused)
 - `label`
 - `enabled`
@@ -327,6 +337,6 @@ Table conventions and the index of all entities are in [data-model.md](../refere
 - [Playbooks](playbooks.md), the main owner of rule sets
 - [Analytics](analytics.md) for the indicators rules can call
 - [Screener](screener.md) for stages and custom rules
-- [Alerts](alerts.md) for alerts, triggers and cooldowns
+- [Notifications](notifications.md) for alerts, triggers and cooldowns
 - [Journal and trade log](journal-and-trade-log.md#soft-enforcement) for how violations are recorded
 - ADRs [0002](../adr/0002-rules-without-severity.md) to [0009](../adr/0009-playbook-versions-point-at-immutable-block-versions.md) for the decisions behind this page
