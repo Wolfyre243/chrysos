@@ -20,6 +20,7 @@ The data layer here should be done quick to prototype the entire system, but kep
 
 - Screeners (two-stage, every 15 minutes while their market is open, calendar and vertical, latest hits in the app with stale-quote warnings, shared chain cache across screeners, one public screener per public playbook)
 - News (configurable sources, ticker tagging, session digests read in the app, notifications for high-importance news, news markers on the ticker page)
+- Gateway and rate limiter for every adapter: before building news, move the gateway setup out of `MarketDataProvider` into a shared base class, so news, LLM and channel calls use it too ([ADR 0014](adr/0014-providers-own-how-they-call-their-vendor.md), [OQ-012](open-questions.md#oq-012))
 - Preserve historical data
   - Once the integration of MooMoo's OpenD is ready, start recording history: end-of-day chain snapshots and daily bars. Nothing is recorded in Phase 0, while the capture jobs are built and tested.
 - Alerts and management triggers, evaluated together by the trigger check, stock hours included overnight

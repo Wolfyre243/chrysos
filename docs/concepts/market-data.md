@@ -15,7 +15,7 @@ Indicators and rules never pass dates around or read the wall clock; they ask `M
 
 | Clock  | Requested market date | Source |
 | ------ | --------------------- | ------ |
-| Live   | today                 | Redis cache; on a miss, rate limiter → provider → call log → Redis |
+| Live   | today                 | Redis cache; on a miss, the provider, whose answer is cached |
 | Live   | a past date           | [History](#history) only. A date that wasn't recorded raises `NotRecorded`; the provider is never asked |
 | Replay | up to `now()`         | History only, and only rows already visible at `now()` (see [visibility](#visibility)) |
 | Replay | after `now()`         | Refused: that would be lookahead |
@@ -24,36 +24,119 @@ There is no fallback between providers. If the provider for a capability fails, 
 
 See [ADR 0011](../adr/0011-providers-are-live-only.md) for why providers never take an "as of" date.
 
+### Building a chain
+
+A `ChainSource` returns only what its vendor says about each option. `MarketData.chain` adds what belongs to the underlying and the market, so providers never need to know about each other:
+
+```python
+@dataclass(frozen=True)
+class ChainRow:
+  quote: OptionQuote  # from ChainSource
+  underlying_price: float | None  # the rest from QuoteSource
+  underlying_bid: float | None
+  underlying_ask: float | None
+  dividend_yield: float | None
+  rate: float | None  # from the latest RateCurve
+  provider: str  # who supplied the option quote
+  fetched_at: datetime
+```
+
+- A `ChainRow` holds the same values as a [ChainSnapshot](#chainsnapshot) row, so a chain looks the same whether it was fetched now or read from history.
+- If the underlying's quote or the rate can't be read, those values are `None` and the chain is still returned. Indicators that need them are unknown. If the option quotes themselves can't be read, the whole read fails.
+- The row is built when the chain is fetched and cached whole. Adding a newer underlying price to older option prices would skew any IV or greek computed from them. The underlying's quote can itself come from the cache, so it is at most 60 seconds older than the option quotes during stock hours.
+- A chain with no `underlying_price` isn't cached, so the next read tries again instead of repeating the gap for 10 minutes.
+
 ## Providers
 
-A provider is an adapter that translates one vendor's API into Chrysos models. Providers are stateless and know nothing about storage, caching or rate limits; `MarketData` handles all three.
+A provider is an adapter that translates one vendor's API into Chrysos models. It decides how to call its vendor: how many calls a question takes, how they are batched, which limits they count against and what is worth keeping between them. `MarketData` only asks the question. See [ADR 0014](../adr/0014-providers-own-how-they-call-their-vendor.md) for why.
 
-- `MarketDataProvider` is an abstract base class carrying the provider's `name` (`moomoo`, `yfinance`, `treasury`), which is written to the `provider` column of everything it supplies.
+- `MarketDataProvider` is an abstract base class carrying the provider's `name` (`moomoo`, `yfinance`, `treasury`), which is written to the `provider` column of everything it supplies, and its vendor's [limits](rate-limiting.md#declaring-limits).
 - What a provider can do is split into small capability interfaces, each a `Protocol` whose methods are marked `@abstractmethod`, so a provider that forgets a method fails at startup instead of silently returning `None`.
-- A provider subclasses `MarketDataProvider` and every capability it implements. Capabilities return Chrysos models (`OptionQuote`, one contract's quote with the same fields as a [ChainSnapshot](#chainsnapshot) row; `DailyBar`; …), never vendor DataFrames.
-- `ChainSource` lists an expiry's contracts separately from pricing them, because moomoo does: its chain call returns contracts without prices and allows far fewer requests (10 per 30 seconds) than the snapshot call that prices them (60 per 30 seconds, 400 contracts each). `MarketData` caches the two for different times. A provider that returns both in one call, such as yfinance, still implements both methods.
+- A provider subclasses `MarketDataProvider` and every capability it implements. Capabilities return Chrysos models (`OptionQuote`, one contract's identity, prices, IV and greeks; `DailyBar`; …), never vendor DataFrames or vendor codes. A provider fills in only what its vendor supplies, and `MarketData` [combines the rest](#building-a-chain).
+- A capability asks for what Chrysos needs, not for what one vendor's API looks like. `ChainSource.chain` returns every contract of one expiry, priced. yfinance answers it with one call; moomoo lists the contracts and then prices them in batches of 400.
+- Capability methods are `async`. Vendor SDKs block, so the [gateway](#the-gateway) runs them in a thread.
 - Each capability is wired to exactly one provider in [`Sources`](#wiring-sources), built in one typed Python module, so the type checker verifies the wiring.
+
+```python
+class ChainSource(Protocol):
+  @abstractmethod
+  async def expirations(self, symbol: str) -> list[date]: ...
+
+  @abstractmethod
+  async def chain(self, symbol: str, expiry: date) -> list[OptionQuote]: ...
+```
+
+### The gateway
+
+Each provider has two helpers, which the base class builds from its `name`, `limits` and `endpoints`:
 
 ```python
 class MarketDataProvider(ABC):
   name: ClassVar[str]
+  limits: ClassVar[dict[str, Limit]]
+  endpoints: ClassVar[dict[str, list[str]]]
 
-
-class ChainSource(Protocol):
-  @abstractmethod
-  def expirations(self, symbol: str) -> list[date]: ...
-
-  @abstractmethod
-  def contracts(self, symbol: str, expiry: date) -> list[OptionContract]: ...
-
-  @abstractmethod
-  def chain(self, contracts: list[OptionContract]) -> list[OptionQuote]: ...
-
-
-class MoomooProvider(MarketDataProvider, ChainSource, QuoteSource, BarSource):
-  name = "moomoo"
-  ...
+  def __init__(self, infra: ProviderInfra):
+    self.gateway = ProviderGateway(
+      self.name, self.limits, self.endpoints, infra.limiter, infra.call_log
+    )
+    self.cache = Cache(infra.redis).namespaced(f"p:{self.name}")
 ```
+
+- `self.gateway` makes vendor calls. For each one it waits for the [rate limiter](rate-limiting.md#waiting-and-priority), runs the call in a thread, writes a [ProviderCallLog](#providercalllog) row, and raises `ProviderFailed` if the call fails.
+- `self.cache` avoids vendor calls. It holds data only this provider understands (see [caching](#caching)).
+
+`ProviderInfra` is a frozen dataclass of what providers share: the Redis client, the rate limiter and the call log. It is built once per process and passed in (see [startup](system-settings.md#startup)). Tests use `ProviderInfra.in_memory()`.
+
+Provider code reaches the gateway through a decorator on each vendor method:
+
+```python
+def vendor_call(endpoint: str):
+  def wrap(fn):
+    @functools.wraps(fn)
+    async def run(self, *args, **kwargs):
+      return await self.gateway.call(endpoint, fn, self, *args, **kwargs)
+
+    run.__vendor_endpoint__ = endpoint
+    return run
+
+  return wrap
+```
+
+A vendor method is a plain blocking `def` that makes one SDK call and raises if it fails. The decorator makes it awaitable:
+
+```python
+class MoomooProvider(MarketDataProvider, ChainSource, QuoteSource):
+  name = "moomoo"
+  limits = {...}  # see rate limiting
+  endpoints = {...}
+
+  def __init__(self, infra: ProviderInfra, host: str, port: int):
+    super().__init__(infra)
+    self._ctx = OpenQuoteContext(host, port, is_async_connect=True)
+    self._ctx.set_sync_query_connect_timeout(5)
+
+  async def chain(self, symbol: str, expiry: date) -> list[OptionQuote]:
+    codes = await self._contract_codes(symbol, expiry)  # from self.cache
+    quotes = []
+    for batch in batched(codes, 400):
+      rows = await self._get_option_snapshot(batch)
+      quotes += [self._to_quote(row) for row in rows]
+    return quotes
+
+  @vendor_call("option_snapshot")
+  def _get_option_snapshot(self, codes: Sequence[str]) -> list[dict]:
+    ret, data = self._ctx.get_market_snapshot(list(codes))
+    self._check(ret, data)  # raises VendorRateLimited or MoomooError
+    return data.to_dict("records")
+```
+
+- The endpoint is named once, on the vendor method. When a provider class is defined, `__init_subclass__` checks that its `@vendor_call` endpoints, `endpoints` and `limits` all match, so a typo stops the process at startup.
+- The SDK client is used only inside `@vendor_call` methods. Nothing enforces this, so look for it in review.
+- One moomoo client can serve several threads at once: the SDK locks its shared state, and each request waits for its own reply.
+- By default, moomoo's client blocks until OpenD answers, both when it is created and on every call. `is_async_connect` and the connect timeout turn an OpenD that isn't running into failed reads instead of a process that never starts.
+
+### Capabilities
 
 | Capability              | `Sources` field     | Supplies                                                            | Planned provider                         |
 | ----------------------- | ------------------- | ------------------------------------------------------------------- | ---------------------------------------- |
@@ -81,7 +164,7 @@ class Sources:
   corporate_actions: CorporateActionSource | None
 ```
 
-- The wiring is code in `providers.py`, never configuration. `build_sources(settings)` constructs each provider with its own values from [system settings](system-settings.md) and returns `Sources`. The type checker rejects a provider wired to a capability it doesn't implement, so a wrong wiring never reaches runtime. There is no string config, no registry of provider names and no `isinstance` check.
+- The wiring is code in `providers.py`, never configuration. `build_sources(settings, infra)` constructs each provider with the shared `ProviderInfra` and its own values from [system settings](system-settings.md), and returns `Sources`. The type checker rejects a provider wired to a capability it doesn't implement, so a wrong wiring never reaches runtime. There is no string config, no registry of provider names and no `isinstance` check.
 - Changing a provider is a commit and a deploy, never an edited value: the adapter has to exist anyway, and the change shows in the `provider` column of everything recorded afterwards.
 - A field set to `None` is an unwired capability: no provider supplies it yet, as with earnings and fundamentals until [OQ-006](../open-questions.md#oq-006) is settled. Startup logs every unwired capability, and reads of one raise `CapabilityUnwired`.
 - There is one wiring for every environment. Development runs the same `providers.py` as production; if OpenD isn't running, moomoo's reads fail like any provider outage. There is no "fake" profile, because a worker started on the wrong one would write fake rows into history, which is never deleted. Tests build `Sources(...)` directly with fake providers.
@@ -89,20 +172,20 @@ class Sources:
 
 ```python
 # providers.py, Phase 0
-def build_sources(settings: SystemSettings) -> Sources:
-  yf = YFinanceProvider()
+def build_sources(settings: SystemSettings, infra: ProviderInfra) -> Sources:
+  yf = YFinanceProvider(infra)
   return Sources(
     chains=yf,
     quotes=yf,
     bars=yf,
     earnings=None,
     fundamentals=None,
-    rates=TreasuryProvider(),
+    rates=TreasuryProvider(infra),
     corporate_actions=yf,
   )
 ```
 
-From Phase 1, `chains`, `quotes`, `bars` and `corporate_actions` point at `MoomooProvider(host=settings.opend_host, port=settings.opend_port)`.
+From Phase 1, `chains`, `quotes`, `bars` and `corporate_actions` point at `MoomooProvider(infra, host=settings.opend_host, port=settings.opend_port)`.
 
 ### Failures
 
@@ -111,7 +194,7 @@ A read can fail in three ways, each with its own exception so callers can say wh
 | Exception                              | When                                                                  | Lasts                                     |
 | -------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
 | `CapabilityUnwired(capability)`        | The capability has no provider in `Sources`                           | Until a deploy wires one                  |
-| `ProviderFailed(provider, capability)` | The wired provider errored or timed out, such as OpenD not running    | Usually briefly; the next read tries again |
+| `ProviderFailed(provider, endpoint)`   | A vendor call errored or timed out, such as OpenD not running, or an interactive call found no room in a [rate limit](rate-limiting.md#waiting-and-priority) in time | Usually briefly; the next read tries again |
 | `NotRecorded(market_date)`             | A past date was asked of history and nothing was recorded for it      | For good, unless an import fills it        |
 
 - Direct readers (the ticker page, the journal's entry snapshot, API routes) turn each into its own message, such as "Earnings has no provider configured" or "moomoo didn't respond".
@@ -139,30 +222,38 @@ The provider's IV and greeks are [fields](rule-engine.md#fields): values taken a
 
 ## Rate limiting and call logging
 
-- A token-bucket rate limiter enforces each provider's quotas, with one bucket per provider and endpoint. Its state lives in Redis, so the `server` and `worker` processes share it. Long jobs spread their calls over time instead of trying to get around limits.
-- Every provider call is logged in [ProviderCallLog](#providercalllog) so quota usage and latency are visible in SQL. Rows are kept for 30 days.
+- Each provider declares its vendor's limits, and its gateway waits for the shared rate limiter before every call. Pages go ahead of jobs, and long jobs spread their calls over time instead of trying to get around limits. See [rate limiting](rate-limiting.md).
+- Every vendor call is logged in [ProviderCallLog](#providercalllog) so quota usage and latency are visible in SQL. Rows are kept for 30 days.
 
 ## Caching
 
 The cache holds only what can be fetched or computed again for free, and can be thrown away at any time. It lives in Redis. Anything paid for (LLM summaries) or created by users lives in Postgres, and recorded market data lives in [history](#history).
 
+There are two layers, and neither reads the other's keys:
+
+| Layer        | Holds                                                                  | Who decides how long |
+| ------------ | ---------------------------------------------------------------------- | -------------------- |
+| `MarketData` | Answers as Chrysos models, the same whichever provider gave them       | Chrysos's own rules on how old a value may be |
+| Provider     | Whatever saves that provider a call, in its vendor's terms, under `p:{provider}:` | The provider, from what it knows of its vendor |
+
 | Data                    | Key                                                  | Kept for |
 | ----------------------- | ---------------------------------------------------- | -------- |
 | Quote                   | `quote:{symbol}`                                     | 60 seconds during stock hours; until stocks next open otherwise |
 | Expirations             | `exp:{symbol}:{market_date}`                         | Until options next open |
-| Contract list           | `contracts:{symbol}:{expiry}:{market_date}`          | Until options next open |
-| Chain fetch (prices)    | `chain:{symbol}:{expiry}:{market_date}`              | 10 minutes during option hours; until options next open otherwise |
+| Chain fetch             | `chain:{symbol}:{expiry}:{market_date}`              | 10 minutes during option hours; until options next open otherwise. Not cached without an [underlying price](#building-a-chain) |
 | Daily bars (live)       | `bars:{symbol}:{market_date}`                        | Until the daily bar capture at 17:00 ET, after which history serves them |
 | Intraday bars (chart)   | `ibars:{symbol}:{interval}`                          | 60 seconds |
 | Indicator value         | `ind:{id}:{version}:{symbol}:{args_hash}:{as_of}`    | As long as its shortest-lived input when `as_of` is today; 7 days for a past `as_of` |
 | Screener results        | `screener:{id}:latest`                               | 4 days, replaced by each run (see [screener](screener.md#results)) |
-| Rate-limiter bucket     | `rl:{provider}:{endpoint}`                           | Never expires |
+| moomoo's contract codes | `p:moomoo:contracts:{symbol}:{expiry}:{market_date}` | Until options next open |
+| Rate limiter            | `rl:{provider}:{limit}` (see [its keys](rate-limiting.md#state-in-redis)) | Never expires |
 
 - [Stock hours and option hours](scheduling-and-time.md#market-hours) are defined in one place and differ: stocks trade overnight, options don't.
 - Chain prices are kept for less than the 15-minute screener interval, so no run works from option prices fetched more than 10 minutes earlier.
+- moomoo lists contracts through a call with a sixth of the quota of the one that prices them, so its provider keeps the codes for the day and most chain fetches only pay for prices. A strike listed during the day appears the next day.
 - A chain fetch is always a whole expiry, never a strike window, so every reader of a key gets the same complete chain. The [screener](screener.md#pipeline) limits its fetches by expiry only.
-- Redis runs without persistence. A restart empties the cache, the screener results and the job queue, which the [dispatcher](scheduling-and-time.md#lost-and-repeated-jobs) refills from Postgres; rate-limiter buckets come back full, so the worst case is one burst up to a bucket's capacity.
-- `maxmemory` is 256 MB with the `volatile-lru` policy, so only keys with an expiry are evicted and rate-limiter buckets never are. Screener results and queued jobs can be evicted, and both recover as they do from a restart.
+- Redis runs without persistence. A restart empties the cache, the screener results and the job queue, which the [dispatcher](scheduling-and-time.md#lost-and-repeated-jobs) refills from Postgres; the rate limiter forgets its recent calls, so the worst case is one burst of up to twice a limit.
+- `maxmemory` is 256 MB with the `volatile-lru` policy, so only keys with an expiry are evicted and the rate limiter's never are. Screener results and queued jobs can be evicted, and both recover as they do from a restart.
 
 ## History
 
@@ -197,8 +288,27 @@ Recording starts in Phase 1, once moomoo OpenD is integrated (see the [roadmap](
 - The chain snapshot captures every expiry and strike, unpruned and uncleaned. It runs before the close because quotes after 16:00 are often zero or stale; data vendors snapshot at 15:45 for the same reason.
 - `underlying_price` is the spot price at fetch time, not the official close. The daily bar holds the close.
 - Each run records which tickers it targeted, captured and failed in its [Job](scheduling-and-time.md#job) `details`. The chain snapshot retries failed tickers until 15:58 (12:58 on half days) and then gives up, because a missed day can't be captured after the close. The manifest lets backtests and indicators tell a failed capture from a ticker that wasn't covered.
+- The chain snapshot also retries a ticker with no `underlying_price` on some of its rows (see [below](#missing-underlying-price)).
 - Each capture job's targets are resolved to their current symbols through [symbol changes](#symbol-changes) first.
 - Expected volume is roughly 15 million option rows per year for about 20 watchlist tickers.
+
+#### Missing underlying price
+
+On a page, a missing underlying price is fixed by the next fetch. In a snapshot it is permanent, and without it that day's IV and greeks can't be computed reliably. So the chain snapshot treats a ticker with any row missing `underlying_price` as failed for as long as it can still try again:
+
+```python
+# at the end of an attempt
+for symbol, rows in incomplete.items():
+  if can_retry:  # another attempt can start before 15:58
+    manifest.failed[symbol] = "no underlying price"
+  else:
+    history.write_chain_snapshots(rows)
+    manifest.incomplete.append(symbol)
+```
+
+- A retry fetches the ticker's chain again. Nothing is written for the ticker before then, because history rows are never replaced.
+- The last attempt saves the rows with an empty `underlying_price`, since the option quotes are still worth keeping, and lists the ticker as `incomplete`. If that attempt can't read the option quotes either, the ticker is `failed` and nothing is saved for it.
+- A missing `rate` or `dividend_yield` causes no retry. A rate can be worked out later from [RateCurve](#ratecurve).
 
 ### Visibility
 
@@ -206,7 +316,7 @@ Under a `ReplayClock`, a row becomes visible at the time it would have existed l
 
 ### Scripts and importers
 
-One-off loads run by hand from `server/scripts/`, never as scheduled jobs or API endpoints. They import the server's providers, rate limiter and `HistoryStore`, so they use the same standard units and file layout as the capture jobs.
+One-off loads run by hand from `server/scripts/`, never as scheduled jobs or API endpoints. They build the server's providers and `HistoryStore` the way the server does, so they share its rate limits, standard units and file layout.
 
 - **Daily bar backfill** (start of Phase 1): `uv run python -m scripts.backfill_bars --years 5` loads unadjusted bars for the screener universe from moomoo. It skips any symbol and market date already in history, so it can be stopped and run again in batches to fit moomoo's historical-data quota. yfinance can't be used, because its bars are always split-adjusted. Don't run it while the 15:45 or 17:00 job is running.
 - **Bought history** (Phase 2): an importer per vendor, writing through `HistoryStore` with `provider` set to the vendor. If the vendor delivers by API, it gets its own capability; if by file dump, the importer is a script that reads the files.
@@ -285,10 +395,10 @@ Populated on demand, not a maintained master list.
 - `volume`
 - `open_interest` (as of the previous close, since OCC updates it overnight)
 - `iv`, `delta`, `gamma`, `theta`, `vega`, `rho` (the provider's model, nullable)
-- `underlying_price` (spot at fetch time)
-- `underlying_bid`, `underlying_ask`
-- `rate` (Treasury curve interpolated to the expiry; see [rates](#rates))
-- `dividend_yield` (the provider's quoted yield)
+- `underlying_price` (spot at fetch time, nullable; see [missing underlying price](#missing-underlying-price))
+- `underlying_bid`, `underlying_ask` (nullable)
+- `rate` (Treasury curve interpolated to the expiry, nullable; see [rates](#rates))
+- `dividend_yield` (the provider's quoted yield, nullable)
 - `quoted_at` (the provider's quote time, nullable)
 - `provider`
 - `fetched_at`
@@ -366,16 +476,17 @@ Fundamentals for one reporting period, used by fundamentals indicators such as P
 - `captured_at`
 
 ### ProviderCallLog
-For quota visibility. Rows older than 30 days are deleted.
+One row per call made to a vendor, for quota visibility. A call that never left because its wait ran out has no row. Rows older than 30 days are deleted.
 - `id`
 - `provider`
 - `endpoint`
 - `called_at`
-- `status`
+- `status` (ok, error, rate_limited)
 - `latency_ms`
 
 ## Related
 
+- [Rate limiting](rate-limiting.md) for the kinds of limit, waiting, priority and penalties
 - [Analytics](analytics.md), which computes indicators from this data
 - [Screener](screener.md) for how the universe is fetched within rate limits
 - [Watchlists](watchlists.md), which decide which tickers get chain snapshots

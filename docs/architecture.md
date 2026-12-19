@@ -51,6 +51,8 @@ This list is non-exhaustive. Every external dependency sits behind an interface 
 | `LLMProvider`        | Summaries and digests                                                                                 | OpenAI                                               |
 | `Channel`            | Broadcast public notifications outside the app; optional                                              | Discord webhook                                      |
 
+Each market data provider makes its vendor calls through a gateway that applies a shared [rate limiter](concepts/rate-limiting.md) and logs every call (see [the gateway](concepts/market-data.md#the-gateway) and [ADR 0014](adr/0014-providers-own-how-they-call-their-vendor.md)).
+
 Broker credentials, if ever added, are read-only. Chrysos records trades and never places orders.
 
 ### Market data providers

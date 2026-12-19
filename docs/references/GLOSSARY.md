@@ -76,6 +76,14 @@
 
 **Capability**: one kind of market data a provider can supply, such as option chains, quotes or daily bars. Each capability is served by one provider, with no fallback to another, so history never mixes providers within a capability. A capability no provider serves yet is *unwired*, and reads of it are unknown.
 
+**Vendor call**: one request to a vendor's API. Answering one question, such as pricing an expiry's chain, can take several.
+
+**Rate limit**: how many vendor calls a vendor allows in a period, or at once. Each provider declares its vendor's limits, and Chrysos slows itself down to stay within them. See [rate limiting](../concepts/rate-limiting.md). Avoid: *budget* (money or a monthly quota, where the answer is to stop rather than wait).
+
+**Interactive call**: a vendor call someone is waiting for, such as one made to load a page. It may use a whole rate limit.
+
+**Background call**: a vendor call made by a job or script. It leaves part of each rate limit free for interactive calls.
+
 **Market date**: the US trading day a piece of market data belongs to. It runs from 21:00 the evening before to 20:00, in `America/New_York`. History is keyed by market date, not by the time it was fetched. Avoid: *trade date*.
 
 **Regular hours**: the main US trading session, 09:30 to 16:00 `America/New_York`.

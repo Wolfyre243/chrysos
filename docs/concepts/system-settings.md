@@ -36,19 +36,21 @@ The initial list; it grows with the code.
 
 ## Startup
 
-Each process builds its services once, at startup: `server` in its FastAPI lifespan, `worker` before its first job, and a backtest when it starts.
+Each process builds its services once, at startup: `server` in its FastAPI lifespan, `worker` before its first job, and a backtest or script when it starts.
 
 1. Read `SystemSettings`.
-2. `build_sources(settings)` constructs the wired providers, each checking its own settings, and returns [`Sources`](market-data.md#wiring-sources). Unwired capabilities are logged.
-3. Build `MarketData(clock, sources, cache, limiter, call_log, history)`, with a `LiveClock` in `server` and `worker` and a `ReplayClock` in a backtest.
-4. `worker` also calls `build_channels(settings)`, since notifications are raised by its jobs.
-5. `server` keeps `MarketData` on `app.state` and routes get it through a FastAPI dependency; `worker` passes it to its jobs. Nothing imports a module-level instance.
+2. `build_infra(settings)` builds [`ProviderInfra`](market-data.md#the-gateway): the Redis client, the rate limiter and the call log that every provider shares.
+3. `build_sources(settings, infra)` constructs the wired providers, each checking its own settings, and returns [`Sources`](market-data.md#wiring-sources). Unwired capabilities are logged.
+4. Build `MarketData(clock, sources, cache, history)`, with a `LiveClock` in `server` and `worker` and a `ReplayClock` in a backtest.
+5. `worker` also calls `build_channels(settings)`, since notifications are raised by its jobs.
+6. `server` keeps `MarketData` on `app.state` and routes get it through a FastAPI dependency; `worker` passes it to its jobs. Nothing imports a module-level instance.
 
 ```python
 @asynccontextmanager
 async def lifespan(app: FastAPI):
   settings = SystemSettings()
-  sources = build_sources(settings)
+  infra = build_infra(settings)
+  sources = build_sources(settings, infra)
   app.state.market_data = MarketData(clock=LiveClock(), sources=sources, ...)
   yield
 

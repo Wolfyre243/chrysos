@@ -64,7 +64,7 @@ The worker then runs the job type's handler through one shared runner, which mar
 - Only the latest due slot runs. Older ones that never ran are written with status `missed`, so a gap shows up and an outage isn't followed by a burst of old runs.
 - A slot starts only within its `catch_up`. After that it is written as `missed`. The chain snapshot's ends at 15:58 ET (12:58 on half days), because quotes after the close aren't a valid snapshot.
 - A failed attempt goes back to `queued` and is retried after a wait, until its attempts or its `catch_up` run out. Then it is `failed`.
-- A capture job's retry fetches only the tickers its manifest lists as failed.
+- A capture job's retry fetches only the tickers its manifest lists as failed. The runner tells the handler whether another attempt can still start, because the chain snapshot's last attempt saves tickers it would otherwise retry (see [missing underlying price](market-data.md#missing-underlying-price)).
 
 ### Lost and repeated jobs
 
@@ -112,7 +112,7 @@ One run of a job type for one schedule slot. Has no owner, so nothing private go
 - `started_at` (nullable)
 - `finished_at` (nullable)
 - `error` (nullable)
-- `details` (JSONB, nullable; for capture jobs, the manifest: `{targets: [...], captured: [...], failed: {symbol: error}}`, so a failed capture can be told apart from a ticker that wasn't covered)
+- `details` (JSONB, nullable; for capture jobs, the manifest: `{targets: [...], captured: [...], incomplete: [...], failed: {symbol: error}}`, so a failed capture can be told apart from a ticker that wasn't covered. `incomplete` lists tickers saved without an [underlying price](market-data.md#missing-underlying-price); they don't make the job `failed`)
 
 ## Related
 

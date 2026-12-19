@@ -9,7 +9,8 @@ How Chrysos works and why.
 - [Users and access](concepts/users-and-access.md): CLI-created users, sessions, what is private, public or shared
 - [Playbooks](concepts/playbooks.md): structures, edges, add-ons, presets, parameters, versioning and public playbooks
 - [Rule engine](concepts/rule-engine.md): fields, indicators, operands, conditions, rules and rule sets, and how features read results
-- [Market data](concepts/market-data.md): the `MarketData` service and clock, providers, capabilities and their wiring in `Sources`, read failures, caching, history (chain snapshots and daily bars), reference data and corporate actions
+- [Market data](concepts/market-data.md): the `MarketData` service and clock, providers and their gateway, capabilities and their wiring in `Sources`, read failures, caching, history (chain snapshots and daily bars), reference data and corporate actions
+- [Rate limiting](concepts/rate-limiting.md): kinds of limit, how providers declare them, waiting, priority and penalties
 - [System settings](concepts/system-settings.md): `SystemSettings` and `.env`, the variable list, and how each process builds its services at startup
 - [Watchlists](concepts/watchlists.md): public or private ticker groups that decide snapshot and news coverage
 - [Backtesting](concepts/backtesting.md): replaying history through the live logic (early concept, Phase 2)
@@ -49,6 +50,7 @@ Architecture decision records: why the design is the way it is.
 - [0011: Providers are live-only; "as of" comes from the `MarketData` clock and history](adr/0011-providers-are-live-only.md)
 - [0012: Screener results live only in Redis](adr/0012-screener-results-live-only-in-redis.md)
 - [0013: One dispatcher, with jobs recorded in Postgres and arq as a replaceable queue](adr/0013-one-dispatcher-with-jobs-in-postgres.md)
+- [0014: Providers own how they call their vendor](adr/0014-providers-own-how-they-call-their-vendor.md)
 
 ## Other
 

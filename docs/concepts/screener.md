@@ -30,7 +30,7 @@ Rate limits are handled by doing less work:
 2. Stage 2 (expensive, survivors only): run the edge's leg selectors to decide which expirations to fetch (near the target DTEs for forward factor, either side of the earnings date for IV crush), fetch only those, each as a whole expiry with every strike, then evaluate the remaining rules. Fetches are limited by expiry, never by strike, so the cache never holds a partial chain.
 3. Save the hits as the screener's [latest results](#results), and raise one notification if any of them are [new](#new-hits).
 
-Stage 2 fetches go through the shared [cache](market-data.md#caching), so when several screeners need the same expiry it is fetched once, whatever each screener's visibility. Contract lists are cached until options next open, which leaves only prices to fetch on most runs. Whether every screener fits into 15 minutes within moomoo's limits is still to be tested.
+Stage 2 fetches go through the shared [cache](market-data.md#caching), so when several screeners need the same expiry it is fetched once, whatever each screener's visibility. With moomoo, most runs only fetch prices, because its provider [keeps the day's contract codes](market-data.md#caching). Screeners are background work, so they leave part of each [rate limit](rate-limiting.md#waiting-and-priority) free for pages. Whether every screener fits into 15 minutes within moomoo's limits is still to be tested.
 
 > Open: see [OQ-006](../open-questions.md#oq-006)
 

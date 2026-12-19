@@ -4,7 +4,7 @@ Single source of truth for deferred decisions and unresolved questions.
 Only **live** questions are kept here. Never reuse IDs; Pick the next number above the highest ever used
 (see `Last ID used`), even after entries are removed.
 
-**Last ID used:** OQ-010
+**Last ID used:** OQ-012
 
 ## Index
 
@@ -20,6 +20,7 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 | [OQ-008](#oq-008) | What happens to saved rules when an indicator's args change?    | rule-engine | open   | Before the rule engine is implemented              |
 | [OQ-009](#oq-009) | How is a position linked to the screener hit it came from?       | screener    | open   | Before self-analytics or the shadow portfolio is designed |
 | [OQ-010](#oq-010) | Which extended sessions does Chrysos cover, and can its providers supply them? | scheduling | open | Before screeners and alerts are built in Phase 1 |
+| [OQ-012](#oq-012) | How do news, LLM and channel calls move onto the gateway? | rate-limiting | open | Before news is built in Phase 1 |
 
 ---
 
@@ -100,7 +101,9 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Raised:** 2026-10-21
 - **Area:** [architecture](architecture.md#moomoo-opend), [market-data](concepts/market-data.md), [roadmap](roadmap.md)
 - **Context:** OpenD is the long-term `MarketDataProvider`. Unverified:
-  - whether its documented limits (chain calls: 10 per 30 seconds; snapshots: 60 per 30 seconds, 400 codes each) hold in practice, whether the 15:45 chain snapshot of about 20 to 40 tickers fits before 15:58, and how many option screeners fit into 15 minutes;
+  - whether its documented limits (expirations: 60 per 30 seconds; chain calls: 10 per 30 seconds, each covering up to 30 days of expiries; snapshots: 60 per 30 seconds, 400 codes each) hold in practice, and how many option screeners fit into 15 minutes;
+  - whether the 15:45 chain snapshot of about 20 to 40 tickers fits before 15:58. Listing contracts is the tight part: at 8 background calls per 30 seconds, 13 minutes allow about 200, so a ticker can use only 5 to 10. The contract codes may have to be fetched earlier in the day;
+  - what its error text says when a call is rate limited. The SDK returns only `RET_ERROR` and a message, so the adapter has to recognise the wording;
   - whether the account is entitled to live US options quotes (OPRA);
   - whether it provides fundamentals and consensus earnings estimates (if not, `EarningsSource` and `FundamentalsSource` need another provider);
   - the units of its greeks (theta per day or per year, vega per point or per 1.00), so the adapter can convert them to the [standard units](concepts/market-data.md#standard-units);
@@ -160,5 +163,22 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Context:** The design assumes 23/5 stock trading (planned for 2026-12-06), and option prices only in regular hours. Unverified: whether moomoo and yfinance supply overnight quotes with a usable quote time, how holidays and half days affect the overnight session, and whether to cover the option sessions Cboe added before and after regular hours for about 30 symbols in October 2026.
 - **Why deferred:** Nothing runs overnight until Phase 1, and every session time is a constant in `market_hours.py`.
 - **Revisit when:** Before screeners and alerts are built in Phase 1.
+- **Options considered:** none yet
+- **Proposed ADR:** _none yet_
+
+<a id="oq-012"></a>
+
+### OQ-012: How do news, LLM and channel calls move onto the gateway?
+
+- **Status:** open
+- **Raised:** 2026-12-19
+- **Area:** [rate-limiting](concepts/rate-limiting.md), [news-and-digests](concepts/news-and-digests.md), [notifications](concepts/notifications.md#channels)
+- **Context:** [ADR 0014](adr/0014-providers-own-how-they-call-their-vendor.md) settles that they will use the same gateway and limiter, with budgets such as the LLM's monthly cap kept separate. Not settled:
+  - the name and home of the shared base class, and a broader name for `ProviderInfra`;
+  - whether their calls are logged in `ProviderCallLog`, and under what name;
+  - how to limit OpenAI's tokens per minute, since a claim counts calls and not their size;
+  - the limits of each news feed, OpenAI and Discord.
+- **Why deferred:** Phase 0 only has market data providers.
+- **Revisit when:** Before news is built in Phase 1.
 - **Options considered:** none yet
 - **Proposed ADR:** _none yet_
