@@ -18,6 +18,52 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
+## Effort and Priority
+
+Every issue has two GitHub issue fields, **Effort** and **Priority**. Fill in both when you create an issue, and include them in any ticket breakdown shown to the user for approval. If the scope of an open issue changes, update them.
+
+**Effort** is a Scrum-style estimate on the Fibonacci scale: 1, 2, 3, 5, 8, 13. One point is one hour of work for a human developer, including tests, docs and review fixes. Never estimate agent time. Round up between two values. If a ticket comes out above 13, propose splitting it.
+
+**Priority** says how much the issue matters, not when it can start; blocking edges already say that.
+
+| Priority | Use for |
+| --- | --- |
+| `Urgent` | Something in use is broken, or data or secrets are at risk. Stop other work for it. |
+| `High` | Later features are built on it, or it holds up most of the remaining work |
+| `Medium` | Needed to finish its milestone. The default. |
+| `Low` | The milestone could finish without it |
+
+An issue never has a lower priority than one it blocks.
+
+`gh issue create` and `gh issue edit` can't set these fields, so set them afterwards through the API:
+
+```bash
+gh api graphql -f query='mutation($issue: ID!, $effort: Float!, $priority: ID!) {
+  setIssueFieldValue(input: {issueId: $issue, issueFields: [
+    {fieldId: "IFN_kgDOAxgZ6g", numberValue: $effort}
+    {fieldId: "IFSS_kgDOAxgZqg", singleSelectOptionId: $priority}
+  ]}) { clientMutationId }
+}' -f issue="$(gh issue view <n> --json id --jq .id)" -F effort=5 -f priority=IFSSO_kgDOBWs-tQ
+```
+
+| Priority | Option id |
+| --- | --- |
+| `Urgent` | `IFSSO_kgDOBWs-sw` |
+| `High` | `IFSSO_kgDOBWs-tA` |
+| `Medium` | `IFSSO_kgDOBWs-tQ` |
+| `Low` | `IFSSO_kgDOBWs-tg` |
+
+If an id is rejected, the fields were changed on GitHub. Look up the new ids and update this section:
+
+```bash
+gh api graphql -f query='{repository(owner: "Wolfyre243", name: "chrysos") {issueFields(first: 20) {nodes {
+  ... on IssueFieldNumber {id name}
+  ... on IssueFieldSingleSelect {id name options {id name}}
+}}}}'
+```
+
+Read an issue's values with `gh api repos/Wolfyre243/chrysos/issues/<n>/issue-field-values`.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
@@ -33,7 +79,7 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 ## When a skill says "publish to the issue tracker"
 
 - **A spec** (`/to-spec`): write it to `spec/<NN>-<slug>.md` on its own branch, following [specs.md](specs.md). Don't create an issue or apply a label; the file's status line takes the label's place.
-- **Anything else**, including tickets made from a spec: create a GitHub issue.
+- **Anything else**, including tickets made from a spec: create a GitHub issue, then set its [Effort and Priority](#effort-and-priority).
 
 ## When a skill says "fetch the relevant ticket"
 

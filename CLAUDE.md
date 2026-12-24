@@ -70,7 +70,7 @@ Specs are Markdown files in `spec/`, never GitHub issues, each written on its ow
 
 ### Issue tracker
 
-Issues and tickets live in GitHub Issues for Wolfyre243/chrysos (gh CLI). See `docs/agents/issue-tracker.md`.
+Issues and tickets live in GitHub Issues for Wolfyre243/chrysos (gh CLI). Every issue gets an Effort (Fibonacci points, 1 point = 1 human hour) and a Priority when it is created. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

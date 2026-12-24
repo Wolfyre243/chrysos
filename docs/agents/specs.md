@@ -31,7 +31,7 @@ The status line replaces the triage label for specs. Only the user approves a sp
 
 ## After the merge
 
-- `/to-tickets spec/<NN>-<slug>.md` creates one GitHub issue per ticket. Each starts with `Spec: spec/<NN>-<slug>.md`, since there is no parent issue to link.
+- `/to-tickets spec/<NN>-<slug>.md` creates one GitHub issue per ticket. Each starts with `Spec: spec/<NN>-<slug>.md`, since there is no parent issue to link. Each gets an [Effort and a Priority](issue-tracker.md#effort-and-priority), shown in the breakdown the user approves.
 - Implementation branches start from `dev`, and never reuse the `spec/` prefix.
 - If the work shows the spec is wrong, change the spec in the same pull request as the code, along with any open tickets it affects.
 - The pull request that closes the last ticket sets the status to `implemented`. After that the spec is a record: `docs/` describes the system as it is, and a later change gets a new spec.
