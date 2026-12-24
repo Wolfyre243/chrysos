@@ -17,7 +17,7 @@ A spec is a Markdown file in `spec/` at the repo root, reviewed on its own branc
    ```
 
 4. **Keep the branch to the spec** and the docs, ADRs and glossary terms it settles. Code goes on implementation branches.
-5. **When the user approves it**, set the status to `ready-for-agent` and open a pull request into `dev`.
+5. **When the user approves it**, set the status to `ready-for-agent` and merge the branch straight into `dev`. Open a pull request only if the user wants one. Merge before making tickets, since they point at the spec's path.
 
 ## Status
 
