@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues and tickets for this repo live as GitHub issues. Use the `gh` CLI for all operations. Specs are the exception: they are Markdown files in `spec/`, never issues (see [specs.md](specs.md)).
 
 ## Conventions
 
@@ -32,11 +32,16 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue.
+- **A spec** (`/to-spec`): write it to `spec/<NN>-<slug>.md` on its own branch, following [specs.md](specs.md). Don't create an issue or apply a label; the file's status line takes the label's place.
+- **Anything else**, including tickets made from a spec: create a GitHub issue.
 
 ## When a skill says "fetch the relevant ticket"
 
-Read it as in **Read an issue** above.
+Read it as in **Read an issue** above. If the ticket starts with a `Spec:` line, read that file too.
+
+## When a skill looks for the spec
+
+It is the file in `spec/` named by the ticket's `Spec:` line, by the path the user gave, or by the branch name.
 
 ## Wayfinding operations
 

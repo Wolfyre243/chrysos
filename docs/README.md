@@ -60,4 +60,5 @@ Architecture decision records: why the design is the way it is.
 - [Architecture](architecture.md): stack, deployment and external dependencies
 - [Roadmap](roadmap.md): phase scope (Phase 0 MVP, Phase 1, future plans)
 - [Diagrams](diagrams/): draw.io design diagrams
-- [Agents](agents/): conventions for coding agents (issue tracker, triage labels, domain docs)
+- [Agents](agents/): conventions for coding agents (specs, issue tracker, triage labels, domain docs, open questions)
+- [Specs](../spec/): one file per piece of work, written and reviewed before it is built (see [how specs work](agents/specs.md))

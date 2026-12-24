@@ -13,6 +13,7 @@ Chrysos is mostly design docs plus a freshly scaffolded backend. `server/` holds
 - `docs/architecture.md`: stack, deployment and external dependencies (adapters, providers, news feeds)
 - `docs/roadmap.md`: phase scope (Phase 0 MVP, Phase 1, later)
 - `docs/diagrams/*.drawio`: design diagrams
+- `spec/`: what to build next, one file per piece of work (see [Specs](#specs))
 
 The docs cross-reference each other. When a change touches behaviour, the data model and the architecture, update all affected docs so they stay consistent (e.g. a new entity goes in the "Data model" section of the concept page that owns it and in the index and relationships diagram in `references/data-model.md`, and any new adapter or provider should appear in `architecture.md`). Add new docs to `docs/README.md`. Check `roadmap.md` before building something, so Phase 1 or later work isn't pulled into the MVP.
 
@@ -63,9 +64,13 @@ A self-hosted personal command center for stocks and options trading, for a smal
 
 ## Agent skills
 
+### Specs
+
+Specs are Markdown files in `spec/`, never GitHub issues, each written on its own `spec/<NN>-<slug>` branch from `dev`. Read `docs/agents/specs.md` before writing one, turning one into tickets or implementing one.
+
 ### Issue tracker
 
-Issues live in GitHub Issues for Wolfyre243/chrysos (gh CLI). See `docs/agents/issue-tracker.md`.
+Issues and tickets live in GitHub Issues for Wolfyre243/chrysos (gh CLI). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
