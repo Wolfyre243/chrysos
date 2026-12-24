@@ -16,6 +16,8 @@
 
 **Structure**: the block that says what is traded: the legs, the expiries and strikes they share, and the maths of the whole trade (P&L, max loss, what a roll means). Calendar, vertical, iron condor and plain stock are structures.
 
+**Broken structure**: an open position whose legs no longer match its structure: a leg closed while others stay open, two contracts under one leg, a leg outside the structure, or legs out of their declared ratio. The position keeps its structure and playbook. Rules that need the missing shape are unknown, and Chrysos never turns it into another structure by itself. Avoid: *reformed structure*.
+
 **Edge**: the block that says why a trade is taken, meaning the mispricing or event being bet on, such as forward factor or earnings IV crush. It brings the selectors, the params and the rules. A playbook has exactly one.
 
 **Add-on**: a block of rules that applies across edges, such as a liquidity baseline or a sizing limit. It never picks legs. Avoid: *plugin*, *extension*.
@@ -35,6 +37,8 @@
 **Thesis**: a note holding a trade idea, written whenever it comes up (watching the news, on the go). Most never become trades. A thesis can be linked to any number of positions, for example when re-entering on the same idea; a position doesn't need one.
 
 **Journal note**: a note about one position, written while the trade plays out.
+
+**Cost basis**: what a position put in when it was opened and added to, whether paid as a debit or received as a credit. Rolls don't change it. A position's P&L ratio is its P&L divided by its cost basis. Avoid: *opening debit* (wrong for credit trades and scaled-in positions).
 
 **Mention**: a cashtag (`$AAPL`) in a note's text that resolves to a ticker. Mentions link notes and tickers both ways. Only tickers can be mentioned. Avoid: *subject*.
 
