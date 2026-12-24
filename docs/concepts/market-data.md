@@ -4,7 +4,15 @@ How Chrysos gets market data, caches it, and records the history that is hard to
 
 ## The `MarketData` service
 
-Every consumer (analytics, the screener, the rule engine, the ticker page, the journal, capture jobs) reads market data through one internal service, `MarketData`. Nothing else calls a provider. `MarketData` has one method per kind of data (`quote`, `expirations`, `chain`, `daily_bars`, `earnings`, `fundamentals`, `rate_curve`, `corporate_actions`) and decides where each answer comes from.
+Every consumer (analytics, the screener, the rule engine, the ticker page, the journal, capture jobs) reads market data through one internal service, `MarketData`. Nothing else calls a provider. `MarketData` has one method per kind of data (`quote`, `expirations`, `chain`, `daily_bars`, `earnings`, `fundamentals`, `rate_curve`, `corporate_actions`) and decides where each answer comes from. Two more methods serve the rule engine:
+
+- `quotes(symbols)` is the batch version of `quote`. It reads the cache first, asks the provider wired to `quotes` only for the symbols missing, caches those, and returns every answer, failures included. The provider decides how to batch its vendor calls. Jobs call it right before they evaluate and ignore what it returns, because evaluation reads each quote back from the cache.
+- `option(contract)` returns one contract's [chain row](#building-a-chain) from the cached chain of its expiry, fetching the chain on a miss. A contract that isn't in the chain raises `NotListed`.
+
+```python
+# one batched call; evaluate reads these from the cache
+await data.quotes(symbols)
+```
 
 It is built with a `Clock`, which says what "now" is:
 
@@ -189,16 +197,41 @@ From Phase 1, `chains`, `quotes`, `bars` and `corporate_actions` point at `Moomo
 
 ### Failures
 
-A read can fail in three ways, each with its own exception so callers can say what went wrong:
+A read can fail in four ways, each with its own exception so callers can say what went wrong. All four subclass `MarketDataError`, which subclasses Chrysos's shared [`AppError`](rule-engine.md#why-an-operand-is-unknown), so each has a stable `code`, a message and details:
 
 | Exception                              | When                                                                  | Lasts                                     |
 | -------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
 | `CapabilityUnwired(capability)`        | The capability has no provider in `Sources`                           | Until a deploy wires one                  |
-| `ProviderFailed(provider, endpoint)`   | A vendor call errored or timed out, such as OpenD not running, or an interactive call found no room in a [rate limit](rate-limiting.md#waiting-and-priority) in time | Usually briefly; the next read tries again |
+| `ProviderFailed(provider, endpoint)`   | A vendor call errored or timed out, such as OpenD not running, or an interactive call found no room in a [rate limit](rate-limiting.md#waiting-and-priority) in time | Usually briefly; the failure is cached for `FAILED_READ_TTL`, then the next read tries again |
 | `NotRecorded(market_date)`             | A past date was asked of history and nothing was recorded for it      | For good, unless an import fills it        |
+| `NotListed(contract)`                  | `option(contract)` found no such contract in its expiry's chain       | Until the contract is listed              |
 
 - Direct readers (the ticker page, the journal's entry snapshot, API routes) turn each into its own message, such as "Earnings has no provider configured" or "moomoo didn't respond".
-- The rule engine turns all three into an [unknown result](rule-engine.md#unknown-and-null). Outcomes stay true, false or unknown and carry no reason.
+- The rule engine turns each into an [unknown result](rule-engine.md#unknown-and-null). The outcome stays true, false or unknown with no reason, and the error is kept on the [evaluated operand](rule-engine.md#what-evaluate-returns) so the UI can explain it.
+
+#### Failed reads are cached
+
+`MarketData` handles failures itself, so no caller has to. A `ProviderFailed` is cached under the same key as the answer would have been, for `FAILED_READ_TTL` (30 seconds, a constant), and a read that finds it raises it again without a vendor call:
+
+```python
+async def quotes(self, symbols: list[str]) -> dict[str, Quote | ProviderFailed]:
+  cached = await self.cache.get_many(f"quote:{s}" for s in symbols)
+  missing = [s for s in symbols if s not in cached]
+  try:
+    fetched = await self.sources.quotes.quotes(missing)
+  except ProviderFailed as err:
+    fetched = {s: err for s in missing}  # one failure covers every symbol
+  for symbol, answer in fetched.items():
+    failed = isinstance(answer, AppError)
+    await self.cache.set(
+      f"quote:{symbol}", answer, FAILED_READ_TTL if failed else quote_ttl()
+    )
+  return cached | fetched
+```
+
+- When the batch for 600 tickers fails, every rule that reads one of those quotes finds the cached failure and is unknown, with no further calls to a provider that is already down. Pages see the same failure for the same 30 seconds.
+- A failure is stored as its `to_dict()` and rebuilt with `AppError.from_dict`.
+- Only `ProviderFailed` is cached. `CapabilityUnwired`, `NotRecorded` and `NotListed` cost no vendor call to find again.
 - An unwired capability never fixes itself, so rule validation warns about it up front instead of leaving every evaluation unknown (see [validation](rule-engine.md#validation)).
 
 Bought history from a paid vendor in Phase 2 doesn't come in through a capability. It enters through an [importer](#scripts-and-importers) whose shape depends on how the vendor delivers data.
@@ -247,6 +280,7 @@ There are two layers, and neither reads the other's keys:
 | Screener results        | `screener:{id}:latest`                               | 4 days, replaced by each run (see [screener](screener.md#results)) |
 | moomoo's contract codes | `p:moomoo:contracts:{symbol}:{expiry}:{market_date}` | Until options next open |
 | Rate limiter            | `rl:{provider}:{limit}` (see [its keys](rate-limiting.md#state-in-redis)) | Never expires |
+| Failed read             | The key of the answer it replaces                    | `FAILED_READ_TTL`, 30 seconds (see [failures](#failed-reads-are-cached)) |
 
 - [Stock hours and option hours](scheduling-and-time.md#market-hours) are defined in one place and differ: stocks trade overnight, options don't.
 - Chain prices are kept for less than the 15-minute screener interval, so no run works from option prices fetched more than 10 minutes earlier.

@@ -2,7 +2,7 @@
 
 **Playbook version**: one saved state of a playbook: the version of each block it uses and the param values set on it. Positions record the version they were entered under and are managed under it until they close. See [playbooks](../concepts/playbooks.md#versions-and-changes).
 
-**Public playbook**: a playbook its owner has shared with all users. Anyone can journal trades against it; only the owner edits it. The trades made with it stay private. See [playbooks](../concepts/playbooks.md#public-playbooks).
+**Public playbook**: a playbook its owner has shared with all users. Anyone can open positions on it; only the owner edits it. The positions entered under it stay private. See [playbooks](../concepts/playbooks.md#public-playbooks).
 
 **Public screener**: the one screener a public playbook may have, run by the playbook's owner. Its hits are shared with every user and broadcast to channels. See [screener](../concepts/screener.md#public-and-private-screeners).
 
@@ -34,9 +34,9 @@
 
 **Note**: markdown text the trader writes, either a thesis or a journal note. Private to its author. See [journal and trade log](../concepts/journal-and-trade-log.md#notes). Avoid: *hunch*, *idea*, *research note*.
 
-**Thesis**: a note holding a trade idea, written whenever it comes up (watching the news, on the go). Most never become trades. A thesis can be linked to any number of positions, for example when re-entering on the same idea; a position doesn't need one.
+**Thesis**: a note holding a trade idea, written whenever it comes up (watching the news, on the go). Most never become positions. A thesis can be linked to any number of positions, for example when re-entering on the same idea; a position doesn't need one.
 
-**Journal note**: a note about one position, written while the trade plays out.
+**Journal note**: a note about one position, written while the position is open.
 
 **Cost basis**: what a position put in when it was opened and added to, whether paid as a debit or received as a credit. Rolls don't change it. A position's P&L ratio is its P&L divided by its cost basis. Avoid: *opening debit* (wrong for credit trades and scaled-in positions).
 
@@ -65,6 +65,12 @@
 **Management action**: what a management rule says to do when it fires, such as close the position or roll the front expiry. Shown on the notification and used to pre-fill the trade log; Chrysos never places the order. A management rule without one is a plain reminder.
 
 **Custom rule**: a screener's own rule, added to its playbook's entry rules to narrow that screener's results. Never read by soft enforcement or management triggers. Avoid: *add-on*, *extra rule*, *filter*.
+
+**Trade**: a structure's legs on one ticker, either proposed (by selectors, for the screener or fast entry) or filled. A trade has no history; what a user holds and journals over time is a position. "Trade log" and "trade plan" stay as the names of features. Avoid using *trade* for a position.
+
+**Position**: one trade idea held from plan to close, with every execution made on it (open, adjust, roll, close). Its legs open now form a trade. See [journal and trade log](../concepts/journal-and-trade-log.md#trade-log).
+
+**Subject**: what a rule is evaluated against: a ticker, a trade or a position. Each subject contains the smaller ones, so a rule about a ticker also works on a trade or a position on that ticker. See [rule engine](../concepts/rule-engine.md#subjects). Avoid: *target*, *entity*.
 
 **Field**: a named value a rule can read about a ticker, a trade's legs or a position, such as price or days to expiry. Stored by Chrysos, supplied as is by a provider, or simple arithmetic with only one possible definition; anything with a formula of Chrysos's own is an indicator. See [rule engine](../concepts/rule-engine.md#fields).
 

@@ -51,6 +51,9 @@ Architecture decision records: why the design is the way it is.
 - [0012: Screener results live only in Redis](adr/0012-screener-results-live-only-in-redis.md)
 - [0013: One dispatcher, with jobs recorded in Postgres and arq as a replaceable queue](adr/0013-one-dispatcher-with-jobs-in-postgres.md)
 - [0014: Providers own how they call their vendor](adr/0014-providers-own-how-they-call-their-vendor.md)
+- [0015: Rules are evaluated against nested subjects](adr/0015-rules-are-evaluated-against-nested-subjects.md)
+- [0016: Indicator args only change by addition, and indicators have no scope](adr/0016-indicator-args-only-change-by-addition.md)
+- [0017: Broken structures never reform](adr/0017-broken-structures-never-reform.md)
 
 ## Other
 

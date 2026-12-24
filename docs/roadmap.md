@@ -61,7 +61,7 @@ More advanced quant work, building on Phase 2's backtesting and statistics.
 - Auto-generated strategy tear sheet: equity curve, drawdown, monthly returns, rolling Sharpe, greek attribution, regime split, parameter heatmap and overfitting statistics.
 - Event studies on earnings: implied move against the distribution of realized moves, per ticker.
 - LLM sentiment stored as a time series and tested as a factor like any other indicator.
-- Machine-learning extensions: triple-barrier labels and meta-labeling (see Future Plans for models on trades and market history).
+- Machine-learning extensions: triple-barrier labels and meta-labeling (see Future Plans for models on positions and market history).
 
 ## Future Plans
 
@@ -75,9 +75,9 @@ More advanced quant work, building on Phase 2's backtesting and statistics.
 - Research files (a business summary per ticker, shown with the notes that mention it)
 - Per-user setting to require a linked thesis before entering a trade
 - Earnings analysis, with an earnings calendar showing implied move and open-interest-heavy contracts
-- Models on the user's trades and on stored market history
+- Models on the user's positions and on stored market history
 - SEC filing parser that reads specific filing sections into structured data, plus insider trades (Form 4), 13F holdings and Congress trades from public filings
-- Automatic fill import from moomoo, with unplanned-trade detection
+- Automatic fill import from moomoo, with unplanned-position detection
 - Sharing watchlists with specific users
 - More indicators: IV rank and percentile once history exists, skew, vanna, charm and delta exposure alongside GEX, IV term structure and ATM IV by expiry, open interest and volume changes between daily snapshots, seasonality, and a technical-pattern and market-breadth panel
 - Volatility radar that ranks the watchlist by IV anomaly

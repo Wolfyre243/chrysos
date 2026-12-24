@@ -4,68 +4,26 @@ Single source of truth for deferred decisions and unresolved questions.
 Only **live** questions are kept here. Never reuse IDs; Pick the next number above the highest ever used
 (see `Last ID used`), even after entries are removed.
 
-**Last ID used:** OQ-012
+**Last ID used:** OQ-013
 
 ## Index
 
 | ID                 | Question                                                         | Area        | Status | Revisit when                                       |
 | ------------------ | ---------------------------------------------------------------- | ----------- | ------ | -------------------------------------------------- |
-| [OQ-001](#oq-001) | What is a rule evaluated against?                                | rule-engine | open   | Before the rule engine is implemented              |
-| [OQ-002](#oq-002) | Should "trade" mean only a ticker plus legs?                     | rule-engine | open   | Together with OQ-001                               |
-| [OQ-003](#oq-003) | Do indicators still need a `scope`?                              | analytics   | open   | Once OQ-001 is settled, before the registry is built |
 | [OQ-004](#oq-004) | Where do sizing rules get the account's value from?              | rule-engine | open   | Before sizing rules and `risk_2pct` are built      |
 | [OQ-005](#oq-005) | Where does soft enforcement record an unknown result?            | journal     | open   | Before soft enforcement and `RuleViolation` are built |
 | [OQ-006](#oq-006) | Does moomoo OpenD meet Chrysos's data needs?                     | market-data | open   | Before OpenD replaces yfinance in Phase 1          |
 | [OQ-007](#oq-007) | Which news sources replace Reuters, and what is the final list?  | news        | open   | Before news is built in Phase 1                    |
-| [OQ-008](#oq-008) | What happens to saved rules when an indicator's args change?    | rule-engine | open   | Before the rule engine is implemented              |
 | [OQ-009](#oq-009) | How is a position linked to the screener hit it came from?       | screener    | open   | Before self-analytics or the shadow portfolio is designed |
 | [OQ-010](#oq-010) | Which extended sessions does Chrysos cover, and can its providers supply them? | scheduling | open | Before screeners and alerts are built in Phase 1 |
 | [OQ-012](#oq-012) | How do news, LLM and channel calls move onto the gateway? | rate-limiting | open | Before news is built in Phase 1 |
+| [OQ-013](#oq-013) | How are indicator args, outputs and value types declared? | analytics | open | When the indicator registry spec is written |
 
 ---
 
 ## Entries
 
 <!-- newest at the bottom; keep the Index table and Last ID used in sync -->
-
-<a id="oq-001"></a>
-
-### OQ-001: What is a rule evaluated against?
-
-- **Status:** open
-- **Raised:** 2026-11-17
-- **Area:** [rule-engine](concepts/rule-engine.md#evaluation), [screener](concepts/screener.md), [alerts](concepts/notifications.md#alerts), [journal](concepts/journal-and-trade-log.md#soft-enforcement)
-- **Context:** The evaluation subject says what a rule is about. The screener, soft enforcement, management triggers and alerts each have to build one and read from it in code. Field groups and `EvalContext.subject` already assume one.
-- **Why deferred:** The rule format and evaluator semantics are settled without it. Only the code that builds subjects depends on it, and none exists yet.
-- **Revisit when:** Before the rule engine is implemented. The session should produce a worked example of each feature in code.
-- **Options considered:** A) The working draft has three nested subjects: `ticker` (one underlying), `trade` (a ticker plus legs, proposed by selectors or filled) and `position` (a trade's current open legs plus its executions and P&L). A subject identifies what a rule is about, and field and indicator values are read from the data layer on demand.
-- **Proposed ADR:** _none yet_
-
-<a id="oq-002"></a>
-
-### OQ-002: Should "trade" mean only a ticker plus legs?
-
-- **Status:** open
-- **Raised:** 2026-11-17
-- **Area:** [rule-engine](concepts/rule-engine.md#fields), [GLOSSARY](references/GLOSSARY.md), [weekly-review](concepts/weekly-review.md)
-- **Context:** The draft subjects in OQ-001 use "trade" for a ticker plus legs. About 15 places in the docs use "trade" for what is really a position (closed trades, trades in progress, journaling trades against a playbook), and `TradeGrade` grades a position.
-- **Why deferred:** It is a naming question that depends on how OQ-001 settles.
-- **Revisit when:** Together with OQ-001.
-- **Options considered:** A) Narrow "trade" to a ticker plus legs and reword the docs that mean a position. B) Keep the loose usage and pick another name for the subject.
-- **Proposed ADR:** _none yet_
-
-<a id="oq-003"></a>
-
-### OQ-003: Do indicators still need a `scope`?
-
-- **Status:** open
-- **Raised:** 2026-11-18
-- **Area:** [analytics](concepts/analytics.md#indicator-registry), [rule-engine](concepts/rule-engine.md#evaluation)
-- **Context:** Indicators declare a `scope` (stock, option, spread). Once evaluation subjects exist, every subject has a ticker, and legs reach an indicator as args, so `scope` may say nothing new.
-- **Why deferred:** It depends on OQ-001.
-- **Revisit when:** Once OQ-001 is settled, before the analytics registry is built.
-- **Options considered:** A) Drop `scope`. B) Keep it, for example to filter which indicators the ticker page shows.
-- **Proposed ADR:** _none yet_
 
 <a id="oq-004"></a>
 
@@ -127,19 +85,6 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Options considered:** none yet
 - **Proposed ADR:** _none yet_
 
-<a id="oq-008"></a>
-
-### OQ-008: What happens to saved rules when an indicator's args change?
-
-- **Status:** open
-- **Raised:** 2026-11-20
-- **Area:** [rule-engine](concepts/rule-engine.md#validation), [analytics](concepts/analytics.md#indicator-registry), [ADR 0003](adr/0003-rules-dont-pin-indicator-versions.md)
-- **Context:** Rules don't pin indicator versions (ADR 0003), so a new version that renames, adds or removes an arg in its `args_schema` leaves saved rules that no longer match it. Block rules, which are all of a playbook's rules, are checked at startup, including those of old block versions that open positions still use and can't simply be edited. Screener custom rules and alert rules are only checked when saved.
-- **Why deferred:** No indicators or saved rules exist yet. It only matters once a shipped indicator's args change.
-- **Revisit when:** Before the rule engine is implemented.
-- **Options considered:** A) Args are never changed in a breaking way: an incompatible change ships as a new indicator id, like rule keys. B) Only additive changes, and every new arg has a default. C) The deploy that changes the args migrates saved rules, including old block versions. D) Every saved rule is checked at startup, and a rule that no longer matches evaluates as unknown and its owner is told.
-- **Proposed ADR:** _none yet_
-
 <a id="oq-009"></a>
 
 ### OQ-009: How is a position linked to the screener hit it came from?
@@ -181,4 +126,17 @@ Only **live** questions are kept here. Never reuse IDs; Pick the next number abo
 - **Why deferred:** Phase 0 only has market data providers.
 - **Revisit when:** Before news is built in Phase 1.
 - **Options considered:** none yet
+- **Proposed ADR:** _none yet_
+
+<a id="oq-013"></a>
+
+### OQ-013: How are indicator args, outputs and value types declared?
+
+- **Status:** open
+- **Raised:** 2026-12-24
+- **Area:** [analytics](concepts/analytics.md#indicator-registry), [rule-engine](concepts/rule-engine.md#evaluating-indicators), [playbooks](concepts/playbooks.md#selectors)
+- **Context:** Fields, params and indicator and selector args each declare a type, a unit, a default and a range, and validation needs the type and unit of each indicator's output to reject comparisons such as forward factor against days. How these are declared, and how the ticker page and alerts read whether an indicator needs expiries or legs ([ADR 0016](adr/0016-indicator-args-only-change-by-addition.md)), isn't settled.
+- **Why deferred:** The evaluator's behaviour doesn't depend on it, and the indicator registry has no spec yet.
+- **Revisit when:** When the spec for the indicator registry is written.
+- **Options considered:** A) One `ValueSpec` base (type, unit, values, min, max, nullable, description) shared by `Field`, params and an `Arg` that also allows the slot types `expiry` and `leg`. B) Indicators declare their args as a typed class (`ForwardFactorArgs` with `front: date = Arg(SlotType.EXPIRY)`), so `compute` reads `args.front` and `args_schema` is derived. C) An `Output` spec for a scalar indicator and for each named scalar. D) An `expiry` arg accepts only an expiry operand, never a literal date, so slot-taking indicators stay out of alerts.
 - **Proposed ADR:** _none yet_

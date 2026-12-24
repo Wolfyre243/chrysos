@@ -1,13 +1,13 @@
 # Weekly review and self-analytics
 
-Learning from the user's own trades.
+Learning from the user's own positions.
 
 ## Weekly review
 
 Scheduled, mostly generated, and about 15 minutes long. The review is private, so its reminder is a private [notification](notifications.md). Until the inbox exists in Phase 1, the review only shows as due in the app.
 
 - Shows results and rule adherence by playbook, structure and edge.
-- The user grades each closed trade's process from A to F. Grades are crossed with outcome: a good process with a loss counts as variance, and a bad process with a win is flagged hardest.
+- The user grades each closed position's process from A to F. Grades are crossed with outcome: a good process with a loss counts as variance, and a bad process with a win is flagged hardest.
 - Checks open positions against their plans and takes a short reflection.
 - Lists what changed this week in the playbooks the user trades: their own edits, owner edits to public playbooks they use, and `block_update` versions from deploys, plus any orphaned param values (see [playbooks](playbooks.md#versions-and-changes)).
 - Shows suggestions from self-analytics and models. The user reads them and makes any playbook change by hand; there is no apply button.
@@ -17,9 +17,9 @@ Reviews lock on submission, completed reviews build a streak, and monthly and qu
 
 ## Self-analytics
 
-Once enough trades exist, outcomes are compared against entry conditions. For example, do FF calendars entered with FF > 0.3 do better than those entered with FF > 0.2? Results can be grouped by edge across structures (how do IV crush trades do, whatever the structure?) or by structure across edges. This works because every trade carries its entry snapshot, playbook version, structure and edge. Sizing history is charted here too.
+Once enough closed positions exist, outcomes are compared against entry conditions. For example, do FF calendars entered with FF > 0.3 do better than those entered with FF > 0.2? Results can be grouped by edge across structures (how do IV crush trades do, whatever the structure?) or by structure across edges. This works because every trade carries its entry snapshot, playbook version, structure and edge. Sizing history is charted here too.
 
-Self-analytics only ever reads the reviewing user's own trades, including trades on other users' public playbooks. It never combines several users' trades, even on a shared playbook, because journals and positions are private.
+Self-analytics only ever reads the reviewing user's own positions, including positions on other users' public playbooks. It never combines several users' positions, even on a shared playbook, because journals and positions are private.
 
 ## Models (later)
 
@@ -64,7 +64,7 @@ Table conventions and the index of all entities are in [data-model.md](../refere
 - `comment`
 
 ### PlaybookSuggestion
-A finding about a playbook, shown in a review. Private to the user whose trades it came from.
+A finding about a playbook, shown in a review. Private to the user whose positions it came from.
 - `id`
 - `user_id` → User
 - `playbook_id` → Playbook (may be another user's public playbook)

@@ -526,7 +526,7 @@ A playbook is private by default. Its owner can make it public, like a [watchlis
 - Any user can choose a public playbook when planning a trade. Their positions, journals, stats and self-analytics stay private to them.
 - Only the owner edits a public playbook. Edits and block updates apply to everyone using it, while each open position stays on the version it was entered under.
 - A user who wants different settings creates their own playbook, usually from the same [preset](#presets). There is no fork or follow link between playbooks.
-- Once another user has a position on a public playbook, it can't be made private or deleted, so their trades always point at something they can see. The owner archives it instead (`is_active = false`): no new entries and no screener, but existing references still resolve. A public playbook nobody else has used can be switched back to private or deleted freely.
+- Once another user has a position on a public playbook, it can't be made private or deleted, so their positions always point at something they can see. The owner archives it instead (`is_active = false`): no new entries and no screener, but existing references still resolve. A public playbook nobody else has used can be switched back to private or deleted freely.
 - A public playbook can have one public screener, whose hits are broadcast to the deployment's [channels](notifications.md#channels) (see [screener](screener.md#public-and-private-screeners)).
 
 ## Data model

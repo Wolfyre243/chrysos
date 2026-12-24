@@ -11,7 +11,7 @@ Chrysos has one rule format and one evaluator. Rules are written, stored and exp
 
 News, digest and reminder notifications evaluate no rules.
 
-The sections below build up from what a rule can read (fields and indicators), to operands and conditions, to rules and rule sets. They then cover how features read results, unknown values, evaluation and validation, and end with a screener run that puts it together.
+The sections below build up from what a rule can read (fields and indicators), to operands and conditions, to rules and rule sets. They then cover how features read results, unknown values, evaluation (what a rule is checked against, how its values are read and what comes back) and validation, and end with a screener run that puts it together.
 
 ## Fields and indicators
 
@@ -22,7 +22,7 @@ Rules read two kinds of value, both declared in code. Neither is defined inside 
 A field is a value Chrysos stores or the provider supplies as is, or plain arithmetic with only one possible definition, such as days to expiry or P&L. Fields take no arguments and have no version. They are declared in groups, like the columns of a table:
 
 ```python
-class TickerFields(FieldGroup, prefix="ticker", subject=Subject.TICKER):
+class TickerFields(FieldGroup, prefix="ticker", subject=SubjectKind.TICKER):
   price = Field(
     Type.NUMBER,
     Unit.USD,
@@ -35,9 +35,13 @@ class TickerFields(FieldGroup, prefix="ticker", subject=Subject.TICKER):
     requires={Requires.EARNINGS},
     description="Date of the next scheduled earnings report",
   )
+
+  @reads(price)
+  async def read_price(ticker: TickerSubject, data: MarketData) -> float:
+    return (await data.quote(ticker.symbol)).price
 ```
 
-A field's id is its group's `prefix` plus its name, such as `ticker.price`, so it is never typed twice and never depends on a class name. Group classes end in `Fields` so they don't clash with table classes such as `Ticker` and `Position`.
+A field's id is its group's `prefix` plus its name, such as `ticker.price`, so it is never typed twice and never depends on a class name. Group classes end in `Fields` so they don't clash with table classes such as `Ticker` and `Position`. How a field gets its value, through a `@reads` function next to it or a structure's `@computes` method, is under [reading fields](#reading-fields).
 
 | Group | Subject | Read on | Example fields |
 | --- | --- | --- | --- |
@@ -45,11 +49,13 @@ A field's id is its group's `prefix` plus its name, such as `ticker.price`, so i
 | `expiry` | trade | one expiry slot | `date`, `dte` |
 | `leg` | trade | one leg | `strike`, `option_type`, `side`, `mark`, `iv`, `delta`, `open_interest` |
 | `trade` | trade | | `net_debit`, `max_loss`, `quantity`, `min_leg_open_interest`, `max_leg_spread_ratio` |
-| `position` | position | | `pnl`, `pnl_ratio`, `days_held` |
+| `position` | position | | `pnl`, `pnl_ratio`, `net_cost`, `days_held` |
 
 A leg has no expiry or DTE of its own: those are read on the expiry slot the leg sits on, so a rule about expiries works on every structure with those slots (see [slots](#slots)). `trade.*` fields a structure calculates, such as `max_loss` and `width`, are only available on structures that expose them (see [playbooks](playbooks.md#maths-exposed-fields-and-actions)).
 
-> Open: see [OQ-002](../open-questions.md#oq-002) (what "trade" means) and [OQ-004](../open-questions.md#oq-004) (the account value behind sizing fields)
+A trade is a structure's legs on one ticker, proposed or filled; a position is what a user holds over time. On a position, `trade.*` fields describe the legs open now, valued at their current marks, and `position.*` fields cover its whole history (see [trades on a position](#trades-on-a-position)).
+
+> Open: see [OQ-004](../open-questions.md#oq-004) (the account value behind sizing fields)
 
 Each field declares:
 
@@ -220,7 +226,7 @@ A trigger fires when it becomes true, can't fire again until it has been armed a
 
 ## Unknown and null
 
-A comparison whose value can't be found, such as after a failed chain fetch, is unknown, not false. All three market data [failures](market-data.md#failures) (unwired capability, provider failed, not recorded) give unknown; the outcome doesn't say which. Results follow SQL's NULL rules:
+A comparison whose value can't be found, such as after a failed chain fetch, is unknown, not false. All three market data [failures](market-data.md#failures) (unwired capability, provider failed, not recorded) give unknown, and so do the evaluator's own cases, such as a closed leg (see [why an operand is unknown](#why-an-operand-is-unknown)). The outcome itself doesn't say which; the [evaluated operands](#what-evaluate-returns) do. Results follow SQL's NULL rules:
 
 | `and` | true | false | unknown |
 | --- | --- | --- | --- |
@@ -249,7 +255,7 @@ What each feature does with unknown:
 
 ### Option prices outside option hours
 
-Outside [option hours](scheduling-and-time.md#market-hours), the latest option prices are left over from the last session. Two features must not act on them, so they evaluate with `live_option_prices` off in the context, and every operand that needs an option price is unknown:
+Outside [option hours](scheduling-and-time.md#market-hours), the latest option prices are left over from the last session. Two features must not act on them, so they evaluate with `live_option_prices` off in the context, and every operand that needs an option price is unknown (`OptionPricesNotLive`):
 
 - the [trigger check](notifications.md#the-trigger-check), outside option hours;
 - a [stock screener](screener.md#when-screeners-run), outside the option screener window.
@@ -258,20 +264,306 @@ An operand needs an option price if it requires `chain`, or if it is a price-bas
 
 ## Evaluation
 
-`evaluate(condition, ctx)` walks the tree and returns an outcome: true, false or unknown. The context carries the subject the rule is about, the params and access to the data layer:
+A rule is evaluated against a subject, the thing it is about. `evaluate(condition, ctx)` walks the condition, reads each operand it needs from the subject and from [`MarketData`](market-data.md#the-marketdata-service), and returns the outcome together with the values it read.
+
+### Subjects
+
+There are three subjects, each a frozen dataclass that wraps the smaller one ([ADR 0015](../adr/0015-rules-are-evaluated-against-nested-subjects.md)):
+
+```python
+@dataclass(frozen=True)
+class TickerSubject:
+  symbol: str
+
+  @property
+  def ticker(self) -> "TickerSubject":
+    return self  # a ticker is its own ticker
+
+
+@dataclass(frozen=True)
+class TradeSubject:
+  ticker: TickerSubject
+  structure: Structure
+  legs: dict[str, TradeLeg]  # leg name -> its one open contract
+  open_legs: tuple[TradeLeg, ...]  # every open leg, named or not
+  quantity: int
+
+  @property
+  def trade(self) -> "TradeSubject":
+    return self  # a trade is its own trade
+
+  @property
+  def is_clean(self) -> bool:
+    """Each leg name holds one contract, in the structure's ratio."""
+
+  def leg(self, name: str) -> TradeLeg:
+    """The leg's one open contract, or raise SlotUnavailable."""
+
+
+@dataclass(frozen=True)
+class PositionSubject:
+  trade: TradeSubject  # the legs open now
+  executions: tuple[Execution, ...]
+
+  @property
+  def ticker(self) -> TickerSubject:
+    return self.trade.ticker
+
+
+Subject = TickerSubject | TradeSubject | PositionSubject
+```
+
+A `TradeLeg` is one contract with its `leg_key` (null for a leg outside the structure), its quantity and a price. `.ticker` works on every subject and `.trade` on trades and positions, so field code reads `subject.ticker.symbol` or `subject.trade.legs["back"]` without checking which subject it has. Each field group declares the `SubjectKind` it needs; a ticker rule can only read `ticker.*` fields, a trade rule also `expiry.*`, `leg.*` and `trade.*`, and a position rule all of them.
+
+A subject holds only identity and facts Chrysos already has. Values that change, such as prices, IV and greeks, are read from `MarketData` when an operand needs them, never stored on the subject.
+
+Each feature builds its subjects like this:
+
+| Feature | Subject | Legs from | Leg prices |
+| --- | --- | --- | --- |
+| Screener stage 1 | `TickerSubject` per ticker in the universe | none | none |
+| Screener stage 2 | `TradeSubject` per surviving ticker | the edge's selectors | mid |
+| Soft enforcement | `TradeSubject` at each open or adjustment | the fill; at an adjustment, every leg open after it | fill prices |
+| Management triggers | `PositionSubject` per open position | its open legs | fill prices; [marks](#trades-on-a-position) for `trade.*` |
+| Alerts on a ticker or watchlist | `TickerSubject` per ticker in scope | none | none |
+| Alerts on positions | `PositionSubject` per open position | its open legs | as for management triggers |
+
+A position knows which contract fills which leg because each [ExecutionLeg](journal-and-trade-log.md#executionleg) records its `leg_key`, pre-filled by fast entry. Soft enforcement checks an adjustment against the trade as it stands after the fill, so scaling in five times can't stay under a size limit by checking only the added legs.
+
+### The context
 
 ```python
 @dataclass(frozen=True)
 class EvalContext:
-  subject: Subject  # what the rule is about (see OQ-001)
+  subject: Subject  # what the rule is about
   params: dict[str, Value]  # resolved params (set values over defaults); {} otherwise
-  data: MarketData  # cached quotes, chains, earnings, positions
+  data: MarketData  # cached quotes, chains, earnings, history
   live_option_prices: bool = True  # off: operands needing one are unknown
 ```
 
-> Open: see [OQ-001](../open-questions.md#oq-001)
+`params` holds the playbook version's values over each block's defaults, for block rules; custom rules and alerts get `{}`.
 
-Each operand is resolved as listed under [operands](#operands): a param from `ctx.params`, a field through the field catalog, an indicator by computing it from its resolved args. `and` and `or` stop as soon as the result is decided, so a failing cheap check means a chain is never fetched.
+### What `evaluate` returns
+
+```python
+@dataclass(frozen=True)
+class EvaluatedOperand:
+  operand: Operand  # as written in the rule
+  value: Value | None  # None: null, or unknown if error is set
+  error: AppError | None  # why there is no value
+  indicator_version: int | None  # indicators only
+  oldest_quote_at: datetime | None  # oldest quote behind the value
+
+
+@dataclass(frozen=True)
+class Evaluation:
+  outcome: Outcome  # TRUE, FALSE or UNKNOWN
+  operands: tuple[EvaluatedOperand, ...]  # only those actually read, in order
+```
+
+`operands` lists every operand that was resolved, an indicator's args included, and leaves out those skipped when `and` or `or` stopped early. Features use them instead of reading the values again, which could give different answers from the ones that decided the outcome:
+
+- Screener: a hit's `metrics` come from its indicator operands, and its `quoted_at` is the oldest `oldest_quote_at` across its rules. On AMZN, `ff_above_min` is TRUE with forward factor 0.34 (version 1, oldest quote 15:00:40Z) against `ff_min` 0.2.
+- Soft enforcement: an entry at forward factor 0.15 is FALSE, and its [RuleViolation](journal-and-trade-log.md#ruleviolation) stores the operands. The condition isn't copied, since `block_version_id` and `rule_key` find it in an immutable block version.
+- Management triggers and alerts: the notification's `payload` stores the operands, such as `expiry.dte` on `front` = 7 and `exit_front_dte` = 7. An alert's rules can be edited, so its notifications also copy the condition.
+- A failed chain fetch gives UNKNOWN, with forward factor's `value` null and its `error` a `ProviderFailed` whose message reads "yfinance didn't respond", which the UI can show.
+
+Operands are stored as a JSON list, never keyed by id, because one rule can read the same id twice, such as `expiry.date` on `front` and on `back`. A stored error is its `to_dict()`:
+
+```json
+[
+  {
+    "operand": { "kind": "field", "id": "expiry.date", "expiry": "front" },
+    "value": "2026-12-18"
+  },
+  {
+    "operand": { "kind": "field", "id": "expiry.date", "expiry": "back" },
+    "value": null,
+    "error": {
+      "code": "slot_unavailable",
+      "message": "back is closed",
+      "details": { "slot": "back" }
+    }
+  }
+]
+```
+
+### Order of reads
+
+Evaluation reads values when it needs them, not before. A job first fetches in bulk what it knows it will need, so each value comes from one batched vendor call, then evaluates:
+
+```python
+# trigger_check, for one batch of subjects
+await data.quotes(symbols)  # one batched call; evaluate reads these from the cache
+for trigger, subject in pairs:
+  ctx = EvalContext(subject, params_for(trigger), data, live_option_prices)
+  evaluation = await evaluate(trigger.rule.condition, ctx)
+```
+
+- The bulk fetch only saves calls. It never changes a result, since `evaluate` would fetch anything missing itself.
+- `and` and `or` evaluate their conditions one at a time, left to right, and stop as soon as the result is decided: `and` at the first FALSE, `or` at the first TRUE. A failing cheap check therefore means a chain is never fetched. An UNKNOWN doesn't stop either of them, because a later FALSE (for `and`) or TRUE (for `or`) can still decide the result.
+- Failures don't repeat: `MarketData` caches a failed read for a short time (see [failures](market-data.md#failures)), so when a batch of 600 quotes fails, each rule finds the cached failure and is unknown without another vendor call.
+- A long run reads fresher prices as it goes. Each value's `oldest_quote_at` says how old its inputs were.
+
+### Resolving operands
+
+Each operand kind is resolved in `chrysos/rules/evaluate.py`:
+
+| Kind | Resolved to |
+| --- | --- |
+| Literal | Itself |
+| `param` | `ctx.params[id]` |
+| `field` | Its `@reads` function or the structure's `@computes` method (see [reading fields](#reading-fields)) |
+| `expiry` | The date in that expiry slot of `ctx.subject.trade` |
+| `leg` | That leg of `ctx.subject.trade` |
+| `indicator` | Its args are resolved first, then the indicator computes from them (see [indicators](#evaluating-indicators)) |
+
+#### Reading fields
+
+Every field has one way to get its value. Most have a reader next to their declaration, which receives one thing taken from the subject and `MarketData`:
+
+```python
+# chrysos/rules/fields/leg.py
+class LegFields(FieldGroup, prefix="leg", subject=SubjectKind.TRADE):
+  iv = Field(
+    Type.NUMBER,
+    Unit.RATIO,
+    requires={Requires.CHAIN},
+    instruments={Instrument.OPTION},
+    description="Provider's implied volatility",
+  )
+
+  @staticmethod
+  def target(subject: Subject, op: FieldOperand) -> TradeLeg:
+    return subject.trade.leg(op.leg)  # SlotUnavailable if not one contract
+
+  @reads(iv)
+  async def read_iv(leg: TradeLeg, data: MarketData) -> float | None:
+    row = await data.option(leg.contract)  # from the cached chain
+    return row.quote.iv  # None: the provider gave no IV
+```
+
+```python
+# chrysos/rules/evaluate.py
+async def resolve_field(op: FieldOperand, ctx: EvalContext) -> Value | None:
+  field = CATALOG[op.id]
+  if not ctx.live_option_prices and field.needs_option_price:
+    raise OptionPricesNotLive(op.id)
+  target = field.group.target(ctx.subject, op)
+  return await field.reader(target, ctx.data)
+```
+
+- A group's `target()` picks what its readers receive: `subject.ticker` for `ticker.*`, the expiry slot's date for `expiry.*`, one `TradeLeg` for `leg.*`, `subject.trade` for `trade.*` and the position for `position.*`. A reader never sees the rule, the context or the rest of the subject, so it can be tested with one leg and a fake `MarketData`.
+- `CATALOG` collects every field group once, at import. Startup fails if a field has neither a `@reads` function nor a structure that `@computes` it.
+- Returning `None` means null. Raising a [market data failure](market-data.md#failures) or an evaluation error means unknown.
+- `trade.*` fields a structure calculates, such as `max_loss` and `width`, are read through its [`@computes`](playbooks.md#maths-exposed-fields-and-actions) methods, which receive `subject.trade` and stay synchronous. The evaluator reads any prices they need first and passes a `Trade` with them filled in.
+
+#### Evaluating indicators
+
+An indicator's args are operands, resolved like any other before it computes. An `expiry` arg reaches the indicator as the slot's date and a `leg` arg as the `TradeLeg`, and the indicator always receives the subject's ticker.
+
+- An arg that is unknown makes the indicator unknown (`ArgUnknown`, which keeps the arg's own error as its cause), and the indicator isn't computed.
+- An arg that is null makes the result null, unless the indicator declares that arg nullable.
+- A formula with no valid answer, such as negative forward variance, returns `None`, which is null.
+- Too little [history](market-data.md#history), such as IV rank in its first weeks, is unknown (`InsufficientHistory`).
+- An unexpected exception is logged as an error and makes that operand unknown (`IndicatorCrashed`). One bug can't stop a 600-ticker run, but the log has to be watched.
+
+How args and outputs are declared is still open:
+
+> Open: see [OQ-013](../open-questions.md#oq-013)
+
+### Trades on a position
+
+On a position, `trade.*` fields are valued at the open legs' current marks, so `trade.max_loss` is the risk from here. `position.*` fields cover the position's whole history:
+
+- `position.net_cost`: the cash put in, less the credits taken since.
+- `position.pnl`: realized plus unrealized P&L across every execution.
+- `position.pnl_ratio`: `position.pnl` divided by the position's cost basis, the absolute net amount of every leg opened by `open` and `adjust` executions. Roll legs don't count, so a roll doesn't move a profit target, and rolling for a credit shows as profit. A credit trade's ratio is its profit as a share of the credit received. A cost basis of zero makes the ratio null.
+
+For example, one AAPL 210 call calendar, multiplier 100, playbook "FF calendar" with `exit_front_dte` 7:
+
+| Date | Event | Cash |
+| --- | --- | --- |
+| Nov 20 | Open: sell Dec 18 at 4.00, buy Jan 15 at 7.00 | −$300 (cost basis $300) |
+| Dec 11 | `expiry.dte` on `front` is 7, so `front_expiry_near` fires with the action roll `front` | |
+| Dec 11 | Roll: buy back Dec 18 at 1.50, sell Jan 8 at 2.50, all four legs with `leg_key` `front` | +$100 |
+
+After the roll, with the front marked at 2.30 and the back at 5.80:
+
+- `expiry.dte` on `front` is 28, so the trigger is armed again by its false result. It fires next on Jan 1.
+- `trade.max_loss` = (5.80 − 2.30) × 100 = $350, what the calendar is worth now.
+- `position.net_cost` = $300 − $100 = $200.
+- `position.pnl` = +$150: realized +$250 on the Dec 18 leg, unrealized −$100 on the open legs (−$120 on the back, +$20 on the new front).
+- `position.pnl_ratio` = 150 / 300 = 50%.
+
+Marks are option prices, so a position's `trade.*` fields are unknown outside option hours. Its `expiry.dte` and `position.days_held` are not.
+
+### Broken structures
+
+A position's legs can stop matching its structure: a leg closed while others stay open, two contracts under one leg after a partial roll, a leg outside the structure such as a hedge, or legs out of their declared ratio. The position keeps its structure and playbook, and Chrysos never turns it into another structure ([ADR 0017](../adr/0017-broken-structures-never-reform.md)):
+
+- Reading a leg or expiry slot that doesn't hold exactly one contract is unknown (`SlotUnavailable`, "front is closed" or "front holds two contracts").
+- A `@computes` method runs on a broken structure only if it is marked `any_shape=True`. That suits maths that only sums legs, such as `trade.net_debit` and the greeks. Any other method is unknown (`BrokenStructure`).
+- `trade.max_loss` falls back to leg by leg. If every open leg is long, max loss is what those legs are worth; if any short leg is open, it is unknown, because a short leg on its own can lose without limit.
+
+```python
+@computes("trade.net_debit", any_shape=True)  # sums legs, runs on any shape
+def net_debit(self, trade: Trade) -> Decimal: ...
+
+@computes("trade.width")  # clean shape only, otherwise unknown
+def width(self, trade: Trade) -> Decimal: ...
+
+# Structure base class: the evaluator reads trade.max_loss through this
+def max_loss_any_shape(self, trade: Trade) -> Decimal | None:
+  if trade.is_clean:
+    return self.max_loss(trade)
+  if all(leg.side is Side.BUY for leg in trade.open_legs):
+    return trade.net_debit  # long legs lose at most what they are worth
+  raise BrokenStructure("a short leg is open on a broken structure")
+```
+
+Soft enforcement records a `broken_structure` violation at a fill that leaves the structure broken, unless it is a close or expiry that leaves only long legs. Otherwise an adjustment that adds a short leg at a new strike would make the sizing rules unknown, and the riskiest fills would skip the sizing check. The UI marks a broken position and suggests closing the rest, or closing it and opening a new position under another playbook.
+
+### Why an operand is unknown
+
+Every unknown operand carries an error, from one base class shared across Chrysos. `chrysos/errors.py` holds only the base and its registry; each area defines its own subclasses:
+
+```python
+class AppError(Exception):
+  code: ClassVar[str]  # stable snake_case, such as "provider_failed"
+  http_status: ClassVar[int] = 500
+
+  def __init__(self, message: str, **details: JsonValue):
+    super().__init__(message)
+    self.message = message
+    self.details = details
+
+  def to_dict(self) -> dict:
+    return {"code": self.code, "message": self.message, "details": self.details}
+
+  @classmethod
+  def from_dict(cls, d: dict) -> "AppError":
+    return ERRORS[d["code"]](d["message"], **d["details"])  # registry by code
+```
+
+| Error | Area | Unknown because |
+| --- | --- | --- |
+| `CapabilityUnwired` | market data | No provider supplies the data |
+| `ProviderFailed` | market data | A vendor call failed or timed out |
+| `NotRecorded` | market data | A past date isn't in history |
+| `NotListed` | market data | The contract isn't in the chain |
+| `ArgUnknown` | evaluation | One of an indicator's args is unknown; keeps that arg's error |
+| `SlotUnavailable` | evaluation | A leg or expiry slot doesn't hold exactly one contract |
+| `BrokenStructure` | evaluation | Structure maths needs the declared shape |
+| `InsufficientHistory` | evaluation | Too little history recorded yet |
+| `OptionPricesNotLive` | evaluation | An option price is needed outside option hours |
+| `IndicatorCrashed` | evaluation | Unexpected exception, logged with its traceback |
+
+- The evaluator catches `MarketDataError` and `EvaluationError`, the two bases in the table, and turns them into an unknown operand. Any other exception raised while computing an indicator becomes `IndicatorCrashed`.
+- Null is never an error: a value that doesn't exist is `None`.
+- The same shape is used wherever an error leaves Chrysos's code: API responses return `{code, message, details}` with the subclass's `http_status`, and stored copies use `to_dict()`.
+
+### Three-valued helpers
 
 The three-valued helpers are `and_`, `or_` and `not_` in `chrysos/rules/outcome.py`. SQLModel exports SQLAlchemy's `and_`, `or_` and `not_` for building queries, and the standard library's `operator` module has its own, so these are always called through their module (`outcome.and_(...)`) and never imported by name.
 
@@ -289,7 +581,7 @@ Screener custom rules and alert rules are checked when they are saved. Block rul
 
 Validation also warns, without rejecting the rule, when anything in it requires a capability that is [unwired](market-data.md#wiring-sources), such as `earnings` while no provider supplies earnings: "this rule can never be evaluated: earnings is unwired". The rule still saves, and a block rule never stops startup, but it evaluates to unknown until a provider is wired.
 
-> Open: see [OQ-008](../open-questions.md#oq-008)
+Saved rules can't be broken by a change to an indicator's args, because args only change by addition ([ADR 0016](../adr/0016-indicator-args-only-change-by-addition.md)).
 
 ## Example: a screener run
 
@@ -324,13 +616,22 @@ Table conventions and the index of all entities are in [data-model.md](../refere
 ### Field
 *(code)* A value rules can read, declared in a field group.
 - `id` (`<prefix>.<name>`, such as `ticker.price`)
-- `subject` (ticker, trade or position; a working draft, see [OQ-001](../open-questions.md#oq-001))
+- `subject` (the `SubjectKind` its group needs: ticker, trade or position)
 - `instruments` (leg fields only: stock, option)
 - `type` (number, integer, bool, date, enum)
 - `unit`
 - `nullable`
 - `requires` (quote, price_history, earnings, fundamentals, chain)
 - `description`
+- its reader (a `@reads` function, or a structure's `@computes` method for `trade.*` fields a structure calculates)
+
+### EvaluatedOperand
+*(value object, stored as JSON)* One operand read during an evaluation, as `evaluate` returns it (see [what evaluate returns](#what-evaluate-returns)). Stored as a list in [RuleViolation](journal-and-trade-log.md#ruleviolation)`.operands` and in a trigger notification's [payload](notifications.md#notification).
+- `operand` (as written in the rule)
+- `value` (null when null or unknown)
+- `error` (optional; an `AppError` as `{code, message, details}`, set when unknown)
+- `indicator_version` (optional; indicators only)
+- `oldest_quote_at` (optional; the oldest quote behind the value)
 
 ## Related
 
@@ -339,4 +640,4 @@ Table conventions and the index of all entities are in [data-model.md](../refere
 - [Screener](screener.md) for stages and custom rules
 - [Notifications](notifications.md) for alerts, triggers and cooldowns
 - [Journal and trade log](journal-and-trade-log.md#soft-enforcement) for how violations are recorded
-- ADRs [0002](../adr/0002-rules-without-severity.md) to [0009](../adr/0009-playbook-versions-point-at-immutable-block-versions.md) for the decisions behind this page
+- ADRs [0002](../adr/0002-rules-without-severity.md) to [0009](../adr/0009-playbook-versions-point-at-immutable-block-versions.md) and [0015](../adr/0015-rules-are-evaluated-against-nested-subjects.md) to [0017](../adr/0017-broken-structures-never-reform.md) for the decisions behind this page

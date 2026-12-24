@@ -20,7 +20,7 @@ Four a day at the start of each US session (pre-market, regular, post-market, ov
 
 ## LLM budget
 
-- The monthly cap is about USD 5, covering article summaries, digests and an optional weekly summary of trade notes.
+- The monthly cap is about USD 5, covering article summaries, digests and an optional weekly summary of journal notes.
 - Digests run four times a day per user, about 120 runs per user per month.
 - Every LLM call logs its usage and cost. A budget guard stops non-essential calls when the cap is near.
 

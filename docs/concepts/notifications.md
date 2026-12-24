@@ -123,8 +123,8 @@ Other firing modes, such as on every evaluation while true, at most once a day, 
 One job type, `trigger_check`, evaluates alerts and management rules together: every 5 minutes during regular hours and every 15 minutes for the rest of [stock hours](scheduling-and-time.md#market-hours), overnight included. Each run:
 
 1. Loads the enabled alerts and the open positions, and expands them into (trigger, subject) pairs: an alert's enabled rules against each ticker or position in its scope, and each position's management rules, from the playbook version it was entered under.
-2. Collects the symbols, fields and indicators those rules need, and fetches quotes in batches through [`MarketData`](market-data.md#the-marketdata-service). Chains are fetched only for rules that need one.
-3. Evaluates each pair to true, false or unknown.
+2. Collects the symbols, fields and indicators those rules need, and fetches their quotes in one batched `quotes(symbols)` call through [`MarketData`](market-data.md#the-marketdata-service). Chains are fetched only for rules that need one.
+3. Evaluates each pair to true, false or unknown, against a [subject](rule-engine.md#subjects): a `TickerSubject` for an alert on a ticker or watchlist, and a `PositionSubject` for an alert on positions and for management rules. Evaluation reads the quotes from step 2 back from the cache, and anything else when it needs it (see [order of reads](rule-engine.md#order-of-reads)).
 4. Updates the pair's [TriggerState](#triggerstate), created on first use. A firing trigger and its notification are saved in one transaction, so a job that runs twice can't notify twice.
 5. Finishes its [job](scheduling-and-time.md#job) with `details` of `{subjects, fired, unknown}`.
 
@@ -145,7 +145,7 @@ One thing the user is told about.
 - `screener_id` → Screener (nullable; set for screener_hit)
 - `article_id` → NewsArticle (nullable; set for news)
 - `digest_id` → Digest (nullable; set for digest)
-- `payload` (JSONB; the values that made a trigger fire, or a screener's new hits. A management trigger's action isn't copied here, it is read from the rule through `trigger_state_id`)
+- `payload` (JSONB; for a trigger, the [evaluated operands](rule-engine.md#evaluatedoperand) that made it fire, as a list in the order they were read, and for an alert's trigger also a copy of the rule's condition, since alert rules can be edited. For a screener, its new hits. A management trigger's action and condition aren't copied: they are read from the immutable block version through `trigger_state_id`)
 - `triggered_at`
 - `read_at` (nullable; always null when public)
 
