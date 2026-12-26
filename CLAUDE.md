@@ -25,7 +25,7 @@ Backend, run from `server/` (Python via uv):
 
 ```bash
 uv sync                # install Python 3.13 and deps, including the dev group
-uv run fastapi dev     # dev server with reload, API docs at /api/docs
+uv run fastapi dev --port 5175  # dev server with reload, API docs at /api/docs
 uv run ruff format .   # format
 uv run ruff check .    # lint
 uv run pyright         # type check
