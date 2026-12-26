@@ -45,7 +45,7 @@ All server and worker code is in `server/app/`; [spec 01](spec/01-foundations.md
 - `modules/<feature>/`: a feature's own routes, service, models and schemas, whichever it needs. Copy `modules/health/`. Routes and job handlers stay thin and call the service. Mount a feature's routes in `router.py`, which puts everything under `/api`.
 - `common/`, `config/`, `db/` and `lib/`: shared code. `modules` may import these; they never import `modules`. One module uses another through its service.
 - Code used by one module stays in it until a second one needs it.
-- `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture. Use `serve(app)` from `tests/serving.py` only to check logs.
+- `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture. Use `serve(app)` from `tests/serving.py` only to check logs; the one test of startup logs runs uvicorn as a subprocess.
 
 ## What Chrysos is
 

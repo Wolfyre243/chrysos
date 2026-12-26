@@ -526,7 +526,7 @@ Soft enforcement records a `broken_structure` violation at a fill that leaves th
 
 ### Why an operand is unknown
 
-Every unknown operand carries an error, from one base class shared across Chrysos. `app/common/errors.py` holds only the base and its registry; each area defines its own subclasses:
+Every unknown operand carries an error, from one base class shared across Chrysos. `app/common/errors.py` holds only the base, its registry and the `ErrorBody` shape; each area defines its own subclasses:
 
 ```python
 class AppError(Exception):
@@ -538,12 +538,12 @@ class AppError(Exception):
     self.message = message
     self.details = details
 
-  def to_dict(self) -> dict:
+  def to_dict(self) -> ErrorBody:
     return {"code": self.code, "message": self.message, "details": self.details}
 
   @classmethod
-  def from_dict(cls, d: dict) -> "AppError":
-    return ERRORS[d["code"]](d["message"], **d["details"])  # registry by code
+  def from_dict(cls, body: ErrorBody) -> "AppError":
+    return ERRORS[body["code"]](body["message"], **body["details"])  # registry by code
 ```
 
 | Error | Area | Unknown because |

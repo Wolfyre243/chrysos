@@ -1,7 +1,7 @@
 from typing import ClassVar
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx2 import AsyncClient
 
 from app.common.errors import AppError, ErrorBody
@@ -76,10 +76,6 @@ async def test_unknown_route_answers_not_found(client: AsyncClient):
   }
 
 
-async def test_old_root_healthcheck_is_gone(client: AsyncClient):
-  assert (await client.get("/")).status_code == 404
-
-
 async def test_wrong_method_keeps_the_allow_header(client: AsyncClient):
   response = await client.post("/api/health")
 
@@ -107,3 +103,36 @@ async def test_unexpected_exception_is_logged_but_not_returned(
   log = capsys.readouterr().out
   assert log.count("Traceback (most recent call last)") == 1
   assert "RuntimeError: the secret ingredient" in log
+
+
+async def test_api_schema_describes_the_error_shape(
+  app: FastAPI, client: AsyncClient
+):
+  @app.get("/test/items/{item_id}")
+  async def item(item_id: int):
+    return item_id
+
+  schema = (await client.get("/api/openapi.json")).json()
+
+  responses = schema["paths"]["/test/items/{item_id}"]["get"]["responses"]
+  assert responses.keys() == {"200", "default"}
+  ref = responses["default"]["content"]["application/json"]["schema"]["$ref"]
+  body = schema["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+  assert body["properties"].keys() == {"code", "message", "details"}
+
+
+async def test_other_http_errors_share_a_fallback_code(
+  app: FastAPI, client: AsyncClient
+):
+  @app.get("/test/closed")
+  async def closed():
+    raise HTTPException(499, "Client closed request")
+
+  response = await client.get("/test/closed")
+
+  assert response.status_code == 499
+  assert response.json() == {
+    "code": "http_error",
+    "message": "Client closed request",
+    "details": {},
+  }

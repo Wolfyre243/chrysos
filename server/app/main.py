@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.common.error_handlers import add_error_handlers
+from app.common.errors import ErrorBody
 from app.common.logging import configure_logging
 from app.config.system_settings import SystemSettings
 from app.router import router
@@ -24,6 +25,8 @@ def create_app() -> FastAPI:
   app = FastAPI(
     title="Chrysos",
     lifespan=lifespan,
+    # Replaces FastAPI's own 422 body in the schema.
+    responses={"default": {"model": ErrorBody, "description": "Any error"}},
     openapi_url="/api/openapi.json",
     docs_url="/api/docs",
     redoc_url=None,

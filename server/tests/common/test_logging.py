@@ -61,11 +61,13 @@ def test_startup_logs_share_the_same_format(monkeypatch: pytest.MonkeyPatch):
   )
   assert server.stdout
   lines: list[str] = []
-  for line in server.stdout:
-    lines.append(line.rstrip("\n"))
-    if "Uvicorn running on" in line:
-      break
-  server.terminate()
+  try:
+    for line in server.stdout:
+      lines.append(line.rstrip("\n"))
+      if "Uvicorn running on" in line:
+        break
+  finally:
+    server.terminate()
   _, errors = server.communicate(timeout=10)
 
   assert any("Started server process" in line for line in lines)
