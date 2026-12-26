@@ -407,7 +407,7 @@ for trigger, subject in pairs:
 
 ### Resolving operands
 
-Each operand kind is resolved in `chrysos/rules/evaluate.py`:
+Each operand kind is resolved in `app/modules/rules/evaluate.py`:
 
 | Kind | Resolved to |
 | --- | --- |
@@ -423,7 +423,7 @@ Each operand kind is resolved in `chrysos/rules/evaluate.py`:
 Every field has one way to get its value. Most have a reader next to their declaration, which receives one thing taken from the subject and `MarketData`:
 
 ```python
-# chrysos/rules/fields/leg.py
+# app/modules/rules/fields/leg.py
 class LegFields(FieldGroup, prefix="leg", subject=SubjectKind.TRADE):
   iv = Field(
     Type.NUMBER,
@@ -444,7 +444,7 @@ class LegFields(FieldGroup, prefix="leg", subject=SubjectKind.TRADE):
 ```
 
 ```python
-# chrysos/rules/evaluate.py
+# app/modules/rules/evaluate.py
 async def resolve_field(op: FieldOperand, ctx: EvalContext) -> Value | None:
   field = CATALOG[op.id]
   if not ctx.live_option_prices and field.needs_option_price:
@@ -526,7 +526,7 @@ Soft enforcement records a `broken_structure` violation at a fill that leaves th
 
 ### Why an operand is unknown
 
-Every unknown operand carries an error, from one base class shared across Chrysos. `chrysos/errors.py` holds only the base and its registry; each area defines its own subclasses:
+Every unknown operand carries an error, from one base class shared across Chrysos. `app/common/errors.py` holds only the base and its registry; each area defines its own subclasses:
 
 ```python
 class AppError(Exception):
@@ -565,7 +565,7 @@ class AppError(Exception):
 
 ### Three-valued helpers
 
-The three-valued helpers are `and_`, `or_` and `not_` in `chrysos/rules/outcome.py`. SQLModel exports SQLAlchemy's `and_`, `or_` and `not_` for building queries, and the standard library's `operator` module has its own, so these are always called through their module (`outcome.and_(...)`) and never imported by name.
+The three-valued helpers are `and_`, `or_` and `not_` in `app/modules/rules/outcome.py`. SQLModel exports SQLAlchemy's `and_`, `or_` and `not_` for building queries, and the standard library's `operator` module has its own, so these are always called through their module (`outcome.and_(...)`) and never imported by name.
 
 ## Validation
 

@@ -12,7 +12,7 @@ Three things are easy to confuse:
 
 ## `SystemSettings`
 
-One pydantic-settings class, `SystemSettings`, reads environment variables and the `.env` file once per process.
+One pydantic-settings class, `SystemSettings`, reads environment variables and the `.env` file at the repo root once per process. It lives in `app/config/system_settings.py`.
 
 - `.env` is never committed. `.env.example` is, listing every variable with its default, or blank for secrets. Docker Compose reads the same `.env`.
 - Non-secrets have defaults that work in development, so a fresh checkout boots once its secrets are filled in.
@@ -26,6 +26,7 @@ The initial list; it grows with the code.
 
 | Variable              | Default                    | Secret | Used by                                                            |
 | --------------------- | -------------------------- | ------ | ------------------------------------------------------------------ |
+| `LOG_LEVEL`           | `INFO`                     | No     | Every process; one of `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
 | `DATABASE_URL`        | none                       | Yes, it holds the password | SQLModel and Alembic                              |
 | `REDIS_URL`           | `redis://localhost:6379/0` | No     | Cache, rate limiter and job queue                                  |
 | `HISTORY_DIR`         | `./data/history`           | No     | `ParquetHistoryStore` (read-write in `worker`, read-only in `server`) |

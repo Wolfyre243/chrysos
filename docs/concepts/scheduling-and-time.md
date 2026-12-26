@@ -16,7 +16,7 @@ US stocks move to 23/5 trading on 6 December 2026, before Chrysos is deployed, s
 
 - A market date runs from 21:00 ET the evening before to 20:00 ET. A quote from Sunday 21:30 belongs to Monday.
 - Some options also trade before and after regular hours on Cboe. Chrysos doesn't cover those sessions yet.
-- These hours, the screener windows and the stale-quote limit are constants in one module, `server/market_hours.py`. Nothing else spells out a session time, so following a change in the market means editing that file.
+- These hours, the screener windows and the stale-quote limit are constants in one module, `app/common/market_hours.py`. Nothing else spells out a session time, so following a change in the market means editing that file.
 
 > Open: see [OQ-010](../open-questions.md#oq-010)
 
@@ -78,18 +78,21 @@ Either becomes `failed` once its `catch_up` has passed. arq keeps no results (`k
 ### Code layout
 
 ```text
-server/
-  market_hours.py     # stock, regular and option hours, screener windows, stale-quote limit
-  jobs/
-    registry.py       # JobType, Daily, Every, Weekly, @job_type
-    dispatcher.py     # due slots, Job rows, catch-up, recovery
-    runner.py         # wraps every handler: status, attempts, retries
-    queue.py          # enqueue(job): the only place that calls arq's client
-    worker.py         # arq WorkerSettings: the dispatcher cron, one function per job type, startup
-    types/            # one thin module per job type
-  screener/service.py # domain logic, called by jobs and API routes alike
-  alerts/service.py
-  channels.py         # build_channels(settings)
+server/app/
+  common/
+    market_hours.py       # stock, regular and option hours, screener windows, stale-quote limit
+  modules/
+    jobs/
+      registry.py         # JobType, Daily, Every, Weekly, @job_type
+      dispatcher.py       # due slots, Job rows, catch-up, recovery
+      runner.py           # wraps every handler: status, attempts, retries
+      queue.py            # enqueue(job): the only place that calls arq's client
+      worker.py           # arq WorkerSettings: the dispatcher cron, one function per job type, startup
+      types/              # one thin module per job type
+    screener/service.py   # domain logic, called by jobs and API routes alike
+    alerts/service.py
+    notifications/
+      channels.py         # build_channels(settings)
 ```
 
 - There is one arq function per job type, generated from the registry, because arq sets the timeout and retry limit per function and the chain snapshot needs far longer than arq's default of 300 seconds.
