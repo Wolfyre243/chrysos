@@ -446,7 +446,7 @@ If a block update removes a param the playbook has a value for, the value become
 Structures are Python classes. Edges, add-ons and presets have no behaviour, only params, selectors and rules, so they are JSON files: exactly the form rules are stored and exported in ([ADR 0004](../adr/0004-rules-are-json-only.md)), so a block rule can be copied into a screener's custom rules as is.
 
 ```
-server/chrysos/playbooks/
+server/app/modules/playbooks/
   structures/      calendar.py, vertical.py, …
   selectors/       the selector registry
   blocks/

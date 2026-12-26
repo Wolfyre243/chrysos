@@ -26,20 +26,6 @@ htmlcov/
 .tox/
 .nox/
 
-# Environment / secrets
-.env
-.env.*
-!.env.example
-
 # Local databases
 *.db
 *.sqlite3
-
-# Logs
-*.log
-
-# IDE / OS
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db

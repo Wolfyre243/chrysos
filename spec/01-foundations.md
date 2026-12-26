@@ -123,7 +123,7 @@ compose.yaml
 - Routes, services and jobs are async. The database driver is asyncpg, for the app and Alembic alike. Async psycopg was ruled out because it doesn't work with the default event loop on Windows, where development happens.
 - `SystemSettings` follows [system settings](../docs/concepts/system-settings.md). This spec adds only `DATABASE_URL`, `REDIS_URL` and a log level. Each later variable arrives with the code that uses it.
 - The lifespan builds the engine and Redis client, puts them on `app.state`, and closes them on shutdown. `MarketData`, `Sources` and `ProviderInfra` are not built here.
-- `AppError` follows the [rule engine doc](../docs/concepts/rule-engine.md#why-an-operand-is-unknown). Handlers turn every failure into `{code, message, details}`: `AppError` with its own status, request validation as `validation_failed` (422), and anything else as `internal_error` (500) with the traceback only in the log.
+- `AppError` follows the [rule engine doc](../docs/concepts/rule-engine.md#why-an-operand-is-unknown). Handlers turn every failure into `{code, message, details}`: `AppError` with its own status, request validation as `validation_failed` (422), errors the framework raises with their own status (`not_found` for an unknown route, `method_not_allowed`, otherwise `http_error`), and anything else as `internal_error` (500) with the traceback only in the log.
 - Logs are plain text lines on stdout in one format for server, worker and libraries. Secrets are never logged.
 
 ### API

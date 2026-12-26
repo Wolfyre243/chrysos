@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Chrysos is mostly design docs plus a freshly scaffolded backend. `server/` holds a FastAPI app with only a healthcheck route; there is no frontend, database, test suite or Docker setup yet. The design is the source of truth for what gets built:
+Chrysos is mostly design docs plus the start of a backend. `server/` holds a FastAPI app with settings, logging, error handling and a liveness route (`GET /api/health`), with tests and CI; there is no frontend, database, worker or Docker setup yet. The design is the source of truth for what gets built:
 
 - `docs/README.md`: index of all docs
 - `docs/concepts/`: what Chrysos does and how each part works (playbooks, rule engine, screener, journal, news, alerts, review, …), each ending with a "Data model" section listing the entities it owns; start with the "Overview" section of the root `README.md`
@@ -24,15 +24,28 @@ Prototype calculators and indicators are built first in the sibling repo `chryso
 Backend, run from `server/` (Python via uv):
 
 ```bash
-uv sync                      # install deps, including the dev group (ruff)
-uv run fastapi dev main.py   # dev server with reload
-uv run ruff check .          # lint
-uv run ruff format .         # format
+uv sync                # install Python 3.13 and deps, including the dev group
+uv run fastapi dev --port 5175  # dev server with reload, API docs at /api/docs
+uv run ruff format .   # format
+uv run ruff check .    # lint
+uv run pyright         # type check
+uv run pytest          # all tests; add a path for one file
 ```
+
+CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and on pushes to `dev` and `main`. Settings come from `.env` at the repo root; copy `.env.example`.
 
 Code style is set in `server/ruff.toml`: 80-column lines, double quotes, 2-space indents.
 
 `server/.claude/skills/fastapi` (and its `.agents/skills` twin) is a symlink into `.venv`, managed by Library Skills, so it is broken until `uv sync` has run. Repair managed skill links with `uvx library-skills --claude` rather than editing them by hand.
+
+## Server layout
+
+All server and worker code is in `server/app/`; [spec 01](spec/01-foundations.md#repository-layout) has the full tree.
+
+- `modules/<feature>/`: a feature's own routes, service, models and schemas, whichever it needs. Copy `modules/health/`. Routes and job handlers stay thin and call the service. Mount a feature's routes in `router.py`, which puts everything under `/api`.
+- `common/`, `config/`, `db/` and `lib/`: shared code. `modules` may import these; they never import `modules`. One module uses another through its service.
+- Code used by one module stays in it until a second one needs it.
+- `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture. Use `serve(app)` from `tests/serving.py` only to check logs; the one test of startup logs runs uvicorn as a subprocess.
 
 ## What Chrysos is
 
@@ -50,16 +63,16 @@ A self-hosted personal command center for stocks and options trading, for a smal
 - **Adapters for every external dependency**: `MarketDataProvider`, `BrokerProvider` (read-only, interface only), `NewsSource`, `LLMProvider`, `Channel`. Providers must stay swappable. Market data capabilities are wired to providers in the typed `Sources` dataclass in `providers.py` (code, never config; `None` means unwired). Capabilities ask vendor-neutral questions; each provider owns how it calls its vendor (batching, limits, its own `p:{name}:` cache) and makes every vendor call through a `@vendor_call` method and its gateway (ADR 0014). Connection details and secrets come from `.env` through one `SystemSettings` class, read only at startup (`docs/concepts/system-settings.md`). Reads fail with `CapabilityUnwired`, `ProviderFailed` or `NotRecorded`, all unknown to the rule engine.
 - **Analytics registry**: every indicator is a code plugin declaring `id`, `version`, `requires`, `args_schema`, `output_type` (scalar/per_strike_series/term_curve, with named scalars for rules when not scalar). Registering one makes it available on the ticker page, in entry snapshots and in rules with no other changes. Any formula Chrysos owns is an indicator; a provider-supplied value is a field. Bump `version` whenever a formula changes; rules never pin it, and stored values are only compared within one version. Indicators have no scope, and their args only change by addition: renaming, removing or retyping one ships as a new id (ADR 0016).
 - **One rule engine**: one JSON rule format and one evaluator serve the screener, soft enforcement, management triggers and alerts. A rule is `key`, `label`, `enabled` and a `condition`: a tree of Drizzle-style `op` nodes (`gt`, `between`, `in_array`, `is_null`, `and`/`or`/`not`, …) over operands that are bare literals or `kind` objects (`param`, `field`, `leg`, `indicator`). Rules are written and stored as JSON only, live only in rule sets, and stay comparisons (any calculation is an indicator). Results are true, false or unknown, with SQL NULL logic; the feature reads a rule set as requirements (all must pass) or as triggers (each fires on its own). Rules are evaluated against a subject (`TickerSubject`, `TradeSubject` or `PositionSubject`, each wrapping the smaller one); "trade" means only a structure's legs on one ticker, and what a user holds over time is a position. `evaluate` reads values lazily through `MarketData`, after one batched `quotes(symbols)` call, and returns the outcome plus the operands it read; every unknown operand carries an `AppError`. A position whose legs stop matching its structure is broken, never reformed (ADR 0017). `docs/concepts/rule-engine.md` and ADRs 0002 to 0008 and 0015 to 0017 are the source of truth.
-- **Errors**: every error Chrysos raises subclasses `AppError` (`chrysos/errors.py`), with a stable snake_case `code`, a message, `details` and an `http_status`. API responses and stored copies use its `{code, message, details}` shape; each area defines its own subclasses.
+- **Errors**: every error Chrysos raises subclasses `AppError` (`app/common/errors.py`), with a stable snake_case `code`, a message, `details` and an `http_status`. API responses and stored copies use its `{code, message, details}` shape; each area defines its own subclasses.
 - **Composable playbooks**: a playbook is one _structure_ (what is traded: slots, legs, P&L maths, rolls, e.g. calendar, vertical, iron condor), exactly one _edge_ (why: rules, selectors and params, e.g. `forward_factor`, `earnings_iv_crush`), any number of _add-ons_ (cross-cutting rule packs such as liquidity or sizing) and its param values. Nothing else: no rule overrides, user rules or checklist. Structures are Python classes (`@computes` methods build `exposes`, `@action` methods build `actions`); edges, add-ons and presets are JSON files with a generated JSON Schema, checked at startup and by a lock-file test. Only the edge picks legs, with one `{id, args}` selector per slot; add-ons only add rules. Structures declare expiry, strike and option-type slots that legs point at, and rules name the least specific slot they need (`{ "kind": "expiry", "id": "front" }`) and read params (`{ "kind": "param", "id": "ff_min" }`) instead of hardcoding DTEs and thresholds. Param names are unique across all blocks. See `docs/concepts/playbooks.md` and ADR 0008.
 - **Playbook versioning**: each released block version is one immutable `BlockVersion` row written at startup. A `PlaybookVersion` points at the block versions of its structure, edge and add-ons and holds only the param values the user set; nothing is copied from blocks and the diff is computed. Every save applies immediately as one version; an unreferenced latest version is amended in place; the current version is the highest `number`. Block updates from deploys auto-apply as one `block_update` version per playbook, screeners always run the current version, and startup refuses updates that would break a playbook. There are no change proposals: self-analytics and model findings are `PlaybookSuggestion`s the user acts on by hand. Each position records the version it was entered under (and is managed under it until close). Violations and trigger states point at a rule by `block_version_id` + `rule_key`. See ADRs 0001 and 0009.
 - **Soft enforcement**: rule violations are always recorded; the per-user toggle only controls UI warnings.
 - **Record data before it is needed**: entry snapshots from the first trade (Phase 0); end-of-day chain snapshots and daily bars from the start of Phase 1, once OpenD is integrated. They feed IV rank, backtesting and self-analytics.
 - **Zero budget**: respect provider quotas with a shared rate limiter (spread work out, never evade limits; `docs/concepts/rate-limiting.md`); the screener is two-stage (cheap filter on the whole universe, chain fetches only for survivors). LLM spend is capped near USD 5/month with a budget guard; the LLM never reads raw articles, only headline + lead, and summaries are cached and shared across users.
 - **Notifications**: a `Notification` is one thing a user is told about, raised by alerts, management triggers, screeners, news, digests and reminders. An `Alert` is a user's standing watch and one source of notifications. One `trigger_check` job evaluates alerts and management rules. ADR 0005 says when triggers fire and re-arm.
-- **Jobs**: background work is job types in code plus one `Job` row per run in Postgres. One dispatcher (arq's only cron job) creates due jobs and handles catch-up, retries and lost jobs. Import arq only in `jobs/worker.py` and `jobs/queue.py`; handlers must be safe to run twice; nothing private goes in a `Job`. See `docs/concepts/scheduling-and-time.md` and ADR 0013.
+- **Jobs**: background work is job types in code plus one `Job` row per run in Postgres. One dispatcher (arq's only cron job) creates due jobs and handles catch-up, retries and lost jobs. Import arq only in `app/modules/jobs/worker.py` and `app/modules/jobs/queue.py`; handlers must be safe to run twice; nothing private goes in a `Job`. See `docs/concepts/scheduling-and-time.md` and ADR 0013.
 - **Screeners**: every 15 minutes inside their window, latest results only in Redis (ADR 0012), with a warning on stale quotes.
-- **Time**: store UTC; market-session logic runs in `America/New_York`; user schedules use each user's timezone. Stocks trade 23/5 and options only in regular hours; every session time is a constant in `market_hours.py`. A market date starts at 21:00 ET the evening before.
+- **Time**: store UTC; market-session logic runs in `America/New_York`; user schedules use each user's timezone. Stocks trade 23/5 and options only in regular hours; every session time is a constant in `app/common/market_hours.py`. A market date starts at 21:00 ET the evening before.
 - **Data ownership**: notes, journals, positions, reviews and suggestions, research files, alerts, private notifications and digests are private per user; watchlists and playbooks are public or private (a public playbook is edited only by its owner, and trades on it stay private); a screener follows its playbook's visibility, with at most one public screener per public playbook; market data, chain snapshots, news, summaries and public notifications are shared. Never send anything private to a channel.
 
 ## Agent skills
