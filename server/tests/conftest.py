@@ -4,7 +4,10 @@ from collections.abc import AsyncIterator
 import pytest
 from fastapi import FastAPI
 from httpx2 import AsyncClient
+from redis.asyncio import Redis
 
+from app.config.system_settings import SystemSettings
+from app.lib.redis_client import open_redis
 from app.main import create_app
 from tests.services import (
   ServiceSettings,
@@ -72,6 +75,19 @@ def environment(
 
 
 @pytest.fixture
+def settings(environment: None) -> SystemSettings:
+  return SystemSettings()
+
+
+@pytest.fixture
+async def redis(services: ServiceSettings) -> AsyncIterator[Redis]:
+  """The tests' own Redis, flushed afterwards. Worker tests enqueue here."""
+  async with open_redis(services.test_redis_url) as redis:
+    yield redis
+    await redis.flushdb()
+
+
+@pytest.fixture
 def app(environment: None) -> FastAPI:
   return create_app()
 
@@ -94,3 +110,18 @@ async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     yield client
     await transaction.rollback()
     await app.state.redis.flushdb()
+
+
+@pytest.fixture
+async def silent_port() -> AsyncIterator[int]:
+  """A port that accepts connections and never answers."""
+
+  async def say_nothing(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+  ) -> None:
+    await reader.read()
+    writer.close()
+
+  server = await asyncio.start_server(say_nothing, "127.0.0.1", 0)
+  yield server.sockets[0].getsockname()[1]
+  server.close()

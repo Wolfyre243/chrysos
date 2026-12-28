@@ -4,3 +4,14 @@ indent-width = 2
 [format]
 quote-style = "double"
 indent-style = "space"
+
+[lint]
+extend-select = ["TID251"]
+
+# ADR 0013: keeps arq replaceable.
+[lint.flake8-tidy-imports.banned-api]
+"arq".msg = "Only app/modules/jobs/queue.py and worker.py may import arq."
+
+[lint.per-file-ignores]
+"app/modules/jobs/queue.py" = ["TID251"]
+"app/modules/jobs/worker.py" = ["TID251"]

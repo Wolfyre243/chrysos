@@ -53,7 +53,7 @@ On Windows, write `127.0.0.1` rather than `localhost`. Compose publishes on IPv4
 Each process builds its services once, at startup: `server` in its FastAPI lifespan, `worker` before its first job, and a backtest or script when it starts.
 
 1. Read `SystemSettings`.
-2. Open the Postgres engine and the Redis client, and close both on shutdown. Neither connects until first used. `server` keeps them on `app.state`, and routes get a session through `SessionDep` and the client through `RedisDep`.
+2. Open the Postgres engine and the Redis client, and close both on shutdown. Neither connects until first used. `server` keeps them on `app.state`, and routes get a session through `SessionDep` and the client through `RedisDep`. `worker` passes jobs the session factory in arq's context.
 3. `build_infra(settings, redis)` builds [`ProviderInfra`](market-data.md#the-gateway): the Redis client, the rate limiter and the call log that every provider shares.
 4. `build_sources(settings, infra)` constructs the wired providers, each checking its own settings, and returns [`Sources`](market-data.md#wiring-sources). Unwired capabilities are logged.
 5. Build `MarketData(clock, sources, cache, history)`, with a `LiveClock` in `server` and `worker` and a `ReplayClock` in a backtest.

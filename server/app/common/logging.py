@@ -1,6 +1,8 @@
 import logging
 import logging.config
+import sys
 import time
+from io import TextIOWrapper
 
 
 class LineFormatter(logging.Formatter):
@@ -17,6 +19,11 @@ LIBRARY_LOGGERS = ("uvicorn", "uvicorn.access", "uvicorn.error")
 
 
 def configure_logging(level: str = "INFO") -> None:
+  # Windows gives a redirected stdout an old code page, which can't hold the
+  # arrows arq logs.
+  if isinstance(sys.stdout, TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8")
+
   logging.config.dictConfig(
     {
       "version": 1,

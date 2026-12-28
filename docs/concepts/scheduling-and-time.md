@@ -86,8 +86,8 @@ server/app/
       registry.py         # JobType, Daily, Every, Weekly, @job_type
       dispatcher.py       # due slots, Job rows, catch-up, recovery
       runner.py           # wraps every handler: status, attempts, retries
-      queue.py            # enqueue(job): the only place that calls arq's client
-      worker.py           # arq WorkerSettings: the dispatcher cron, one function per job type, startup
+      queue.py            # enqueue(job): the only place that adds to arq's queue
+      worker.py           # run_worker: arq's Worker with the dispatcher cron, one function per job type, startup
       types/              # one thin module per job type
     screener/service.py   # domain logic, called by jobs and API routes alike
     alerts/service.py

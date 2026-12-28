@@ -25,7 +25,7 @@ def liveness() -> HealthStatus:
 async def readiness(session: AsyncSession, redis: Redis) -> HealthStatus:
   """Raises `NotReady` unless Postgres and Redis both answer in time."""
   postgres_status, redis_status = await asyncio.gather(
-    check("postgres", session.exec(select(1))),
+    check("postgres", ask_postgres(session)),
     check("redis", redis.ping()),
   )
   if "failed" in (postgres_status, redis_status):
@@ -35,6 +35,11 @@ async def readiness(session: AsyncSession, redis: Redis) -> HealthStatus:
       redis=redis_status,
     )
   return HealthStatus()
+
+
+async def ask_postgres(session: AsyncSession) -> None:
+  """Raises whatever keeps Postgres from answering."""
+  await session.exec(select(1))
 
 
 async def check(

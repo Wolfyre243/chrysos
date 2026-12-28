@@ -1,17 +1,11 @@
 import logging
-import re
 import subprocess
 import sys
 
 import pytest
 from fastapi import FastAPI
 
-from tests.serving import serve
-
-LINE = re.compile(
-  r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z "
-  r"(DEBUG|INFO|WARNING|ERROR|CRITICAL) [\w.]+: .+"
-)
+from tests.serving import LOG_LINE, serve
 
 
 async def test_app_and_library_logs_share_one_format_on_stdout(
@@ -27,7 +21,7 @@ async def test_app_and_library_logs_share_one_format_on_stdout(
 
   captured = capsys.readouterr()
   lines = captured.out.splitlines()
-  assert [line for line in lines if not LINE.fullmatch(line)] == []
+  assert [line for line in lines if not LOG_LINE.fullmatch(line)] == []
   assert any("app.test: from the app" in line for line in lines)
   assert any("GET /test/log" in line for line in lines)
   assert captured.err == ""
@@ -71,5 +65,5 @@ def test_startup_logs_share_the_same_format(environment: None):
 
   assert any("Started server process" in line for line in lines)
   assert any("Uvicorn running on" in line for line in lines), errors
-  assert [line for line in lines if not LINE.fullmatch(line)] == []
+  assert [line for line in lines if not LOG_LINE.fullmatch(line)] == []
   assert errors == ""

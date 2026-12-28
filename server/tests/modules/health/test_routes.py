@@ -1,34 +1,17 @@
 import asyncio
-from collections.abc import AsyncIterator
 
 import pytest
 from fastapi import FastAPI
 from httpx2 import AsyncClient
 
+from tests.services import POSTGRES_DOWN
 from tests.serving import running
 
-# Nothing listens on port 1.
-POSTGRES_DOWN = "postgresql+asyncpg://someone:hunter2@127.0.0.1:1/nowhere"
 REDIS_DOWN = "redis://someone:hunter2@127.0.0.1:1/0"
 
 both_down = pytest.mark.parametrize(
   ("database_url", "redis_url"), [(POSTGRES_DOWN, REDIS_DOWN)]
 )
-
-
-@pytest.fixture
-async def silent_port() -> AsyncIterator[int]:
-  """A port that accepts connections and never answers."""
-
-  async def say_nothing(
-    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-  ) -> None:
-    await reader.read()
-    writer.close()
-
-  server = await asyncio.start_server(say_nothing, "127.0.0.1", 0)
-  yield server.sockets[0].getsockname()[1]
-  server.close()
 
 
 async def test_liveness_answers_ok(client: AsyncClient):

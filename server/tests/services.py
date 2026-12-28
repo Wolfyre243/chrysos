@@ -15,6 +15,9 @@ from app.config.system_settings import REPO_ROOT
 
 SERVER_ROOT = Path(__file__).parents[1]
 
+# Nothing listens on port 1.
+POSTGRES_DOWN = "postgresql+asyncpg://someone:hunter2@127.0.0.1:1/nowhere"
+
 
 class ServiceSettings(BaseSettings):
   """Where the tests' own Postgres database and Redis database are."""
