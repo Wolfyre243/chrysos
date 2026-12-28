@@ -1,0 +1,3 @@
+# Makes client/ its own root, so pnpm ignores a workspace in a parent folder.
+packages:
+  - .

@@ -1,0 +1,7 @@
+build/
+.react-router/
+node_modules/
+pnpm-lock.yaml
+.agents/
+test-results/
+playwright-report/

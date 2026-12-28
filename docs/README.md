@@ -54,6 +54,7 @@ Architecture decision records: why the design is the way it is.
 - [0015: Rules are evaluated against nested subjects](adr/0015-rules-are-evaluated-against-nested-subjects.md)
 - [0016: Indicator args only change by addition, and indicators have no scope](adr/0016-indicator-args-only-change-by-addition.md)
 - [0017: Broken structures never reform](adr/0017-broken-structures-never-reform.md)
+- [0018: The client is a single-page app, not rendered on the server](adr/0018-client-is-a-single-page-app.md)
 
 ## Other
 

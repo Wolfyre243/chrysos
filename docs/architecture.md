@@ -6,7 +6,7 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 
 **Frontend**
 - Typescript (pnpm)
-- React Router (framework mode)
+- React Router in framework mode with `ssr: false`: a single-page app built to static files, so no Node process runs in production ([ADR 0018](adr/0018-client-is-a-single-page-app.md))
 - shadcn/ui for components library base
 - Redux (RTK Query) for state management and frontend caching of API calls
 - TradingView `lightweight-charts` for charting
