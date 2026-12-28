@@ -32,7 +32,7 @@ uv run pyright         # type check
 uv run pytest          # all tests; add a path for one file
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and on pushes to `dev` and `main`. Settings come from `.env` at the repo root; copy `.env.example`.
+CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and on pushes to `main`. Settings come from `.env` at the repo root; copy `.env.example`.
 
 Code style is set in `server/ruff.toml`: 80-column lines, double quotes, 2-space indents.
 
