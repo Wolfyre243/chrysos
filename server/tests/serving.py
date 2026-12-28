@@ -4,7 +4,20 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
-from httpx2 import AsyncClient
+from httpx2 import ASGITransport, AsyncClient
+
+
+@asynccontextmanager
+async def running(app: FastAPI) -> AsyncIterator[AsyncClient]:
+  """Sends requests to the app with its lifespan running."""
+  async with (
+    app.router.lifespan_context(app),
+    AsyncClient(
+      transport=ASGITransport(app, raise_app_exceptions=False),
+      base_url="http://test",
+    ) as client,
+  ):
+    yield client
 
 
 @asynccontextmanager

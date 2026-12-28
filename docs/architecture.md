@@ -25,7 +25,8 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 
 ## Deployment
 
-- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`.
+- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. `compose.yaml` has `postgres` and `redis` so far; development runs the rest natively.
+- Migrations are applied by an explicit command (`alembic upgrade head`), never by `server` or `worker` on startup, since the two would race.
 - The history store's Parquet files sit on a host directory bind-mounted into `worker` (read-write, the only writer) and `server` (read-only).
 - OpenD has no official Docker image as far as known; community images exist. Before using one, confirm it pulls the official OpenD binary and supports headless first-login phone verification.
 - During development, OpenD runs natively on Windows.

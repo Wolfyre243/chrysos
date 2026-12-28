@@ -1,0 +1,52 @@
+name: chrysos
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: chrysos
+      POSTGRES_DB: chrysos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Since 18 the image keeps its data in a folder per major version here.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while the image sets up a new volume, it runs a temporary
+      # server that answers only on the Unix socket.
+      test: pg_isready --host 127.0.0.1 --username chrysos --dbname chrysos
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  redis:
+    image: redis:8.12.2
+    # Everything in Redis is disposable, so nothing is written to disk. At the
+    # cap it evicts only keys with an expiry, never the rate limiter's.
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    # The image declares a volume for /data, which nothing here writes to.
+    tmpfs: /data
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+      start_interval: 1s
+
+volumes:
+  postgres-data:

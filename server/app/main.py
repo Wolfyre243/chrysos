@@ -7,6 +7,8 @@ from app.common.error_handlers import add_error_handlers
 from app.common.errors import ErrorBody
 from app.common.logging import configure_logging
 from app.config.system_settings import SystemSettings
+from app.db.session import open_engine, session_factory
+from app.lib.redis_client import open_redis
 from app.router import router
 
 
@@ -14,7 +16,14 @@ from app.router import router
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
   settings = SystemSettings()
   configure_logging(settings.log_level)
-  yield
+  async with (
+    open_engine(settings.database_url.get_secret_value()) as engine,
+    open_redis(settings.redis_url) as redis,
+  ):
+    app.state.engine = engine
+    app.state.sessions = session_factory(engine)
+    app.state.redis = redis
+    yield
 
 
 def create_app() -> FastAPI:

@@ -14,9 +14,10 @@ Three things are easy to confuse:
 
 One pydantic-settings class, `SystemSettings`, reads environment variables and the `.env` file at the repo root once per process. It lives in `app/config/system_settings.py`.
 
-- `.env` is never committed. `.env.example` is, listing every variable with its default, or blank for secrets. Docker Compose reads the same `.env`.
+- `.env` is never committed. `.env.example` is, listing every variable with a value that works in development, or blank for secrets. Docker Compose reads the same `.env`. A blank variable counts as missing.
 - Non-secrets have defaults that work in development, so a fresh checkout boots once its secrets are filled in.
-- Secrets are optional in the schema. Whatever uses one checks for it in its constructor, so a wired provider or adapter with a missing secret stops the process at startup instead of failing on its first call. A secret for something that isn't wired can stay blank. [Channels](notifications.md#channels) are the exception: they aren't wired, so a blank secret turns the channel off, which is logged at startup.
+- `DATABASE_URL` and `REDIS_URL` are required, since nothing runs without them. A process missing either stops at startup with a message naming it.
+- Other secrets are optional in the schema. Whatever uses one checks for it in its constructor, so a wired provider or adapter with a missing secret stops the process at startup instead of failing on its first call. A secret for something that isn't wired can stay blank. [Channels](notifications.md#channels) are the exception: they aren't wired, so a blank secret turns the channel off, which is logged at startup.
 - Only startup code reads `SystemSettings`. Each provider and adapter takes its own values as constructor arguments and never reads the environment itself, so tests build them with plain values.
 - moomoo login credentials live in OpenD's own configuration. Chrysos only knows where OpenD listens.
 
@@ -27,13 +28,25 @@ The initial list; it grows with the code.
 | Variable              | Default                    | Secret | Used by                                                            |
 | --------------------- | -------------------------- | ------ | ------------------------------------------------------------------ |
 | `LOG_LEVEL`           | `INFO`                     | No     | Every process; one of `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
-| `DATABASE_URL`        | none                       | Yes, it holds the password | SQLModel and Alembic                              |
-| `REDIS_URL`           | `redis://localhost:6379/0` | No     | Cache, rate limiter and job queue                                  |
+| `DATABASE_URL`        | none, required             | Yes, it holds the password | SQLModel and Alembic; starts with `postgresql+asyncpg://` |
+| `REDIS_URL`           | none, required             | No     | Cache, rate limiter and job queue                                  |
 | `HISTORY_DIR`         | `./data/history`           | No     | `ParquetHistoryStore` (read-write in `worker`, read-only in `server`) |
 | `OPEND_HOST`          | `127.0.0.1`                | No     | `MoomooProvider` (Phase 1)                                         |
 | `OPEND_PORT`          | `11111`                    | No     | `MoomooProvider` (Phase 1)                                         |
 | `OPENAI_API_KEY`      | none                       | Yes    | `LLMProvider` (Phase 1, news)                                      |
 | `DISCORD_WEBHOOK_URL` | none (Discord off)         | Yes, anyone holding it can post | The Discord [channel](notifications.md#channels) |
+
+These are in `.env` too, but aren't part of `SystemSettings`:
+
+| Variable            | Secret                     | Read by                                                                 |
+| ------------------- | -------------------------- | ----------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD` | Yes                        | Docker Compose, which sets it when it first creates the Postgres volume |
+| `TEST_DATABASE_URL` | Yes, it holds the password | The tests; the database name must end in `_test`                        |
+| `TEST_REDIS_URL`    | No                         | The tests; the database number can't be 0                               |
+
+The tests recreate their Postgres database and flush their Redis one, so they refuse to start if either URL points at the development one.
+
+On Windows, write `127.0.0.1` rather than `localhost`. Compose publishes on IPv4 only, and trying IPv6 first can stall each new connection for many seconds.
 
 ## Startup
 

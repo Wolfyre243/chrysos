@@ -12,6 +12,12 @@ jobs:
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      POSTGRES_PASSWORD: chrysos
+      DATABASE_URL: postgresql+asyncpg://chrysos:chrysos@127.0.0.1:5432/chrysos
+      REDIS_URL: redis://127.0.0.1:6379/0
+      TEST_DATABASE_URL: postgresql+asyncpg://chrysos:chrysos@127.0.0.1:5432/chrysos_test
+      TEST_REDIS_URL: redis://127.0.0.1:6379/1
     defaults:
       run:
         working-directory: server
@@ -22,4 +28,8 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pyright
+      # From the Compose file, so CI can't run other versions than it pins.
+      - run: docker compose up --detach --wait postgres redis
+      - run: uv run alembic upgrade head
+      - run: uv run alembic check
       - run: uv run pytest
