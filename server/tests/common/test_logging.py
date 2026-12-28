@@ -51,8 +51,7 @@ async def test_log_level_comes_from_the_environment(
   assert "GET /test/log" not in output
 
 
-def test_startup_logs_share_the_same_format(monkeypatch: pytest.MonkeyPatch):
-  monkeypatch.setenv("LOG_LEVEL", "INFO")
+def test_startup_logs_share_the_same_format(environment: None):
   server = subprocess.Popen(
     [sys.executable, "-m", "uvicorn", "app.main:app", "--port", "0"],
     stdout=subprocess.PIPE,

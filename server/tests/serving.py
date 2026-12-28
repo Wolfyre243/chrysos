@@ -1,14 +1,27 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
-from httpx2 import AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 
 @asynccontextmanager
-async def serve(app: FastAPI) -> AsyncIterator[AsyncClient]:
+async def running(app: FastAPI) -> AsyncGenerator[AsyncClient]:
+  """Sends requests to the app with its lifespan running."""
+  async with (
+    app.router.lifespan_context(app),
+    AsyncClient(
+      transport=ASGITransport(app, raise_app_exceptions=False),
+      base_url="http://test",
+    ) as client,
+  ):
+    yield client
+
+
+@asynccontextmanager
+async def serve(app: FastAPI) -> AsyncGenerator[AsyncClient]:
   """Runs the app in a real uvicorn, for tests that read its logs.
 
   Enter it inside the test. pytest swaps the captured stdout between a
