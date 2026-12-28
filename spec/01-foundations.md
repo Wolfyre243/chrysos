@@ -60,8 +60,8 @@ No trading feature is included. The page and the worker's one job exist to prove
 28. As a user, I want the app to say it can't reach the server when I am offline, so that I never mistake old data for current data.
 29. As a user, I want to be asked before a new version reloads the page, so that I don't lose a note I am writing.
 30. As a user, I want light and dark themes that follow my system, so that the app is comfortable to read.
-31. As a client developer, I want typed API hooks generated from the server's schema, so that a changed response shows up as a type error.
-32. As a client developer, I want CI to fail when the generated hooks are out of date, so that the client and server can't drift apart.
+31. As a client developer, I want typed API hooks written the same way in every feature, so that a new page has a clear example to copy.
+32. As a client developer, I want each feature to keep its response types in one file, so that there is one place to change when the server's response changes.
 33. As a client developer, I want the dev server to proxy API calls, so that development and production use the same relative URLs.
 
 ### Deployment
@@ -106,7 +106,11 @@ server/
   pyproject.toml
   uv.lock
 client/
-  app/                 routes, components, store, generated API
+  src/
+    app/               root, route list and route modules
+    components/        shared UI, with shadcn/ui in ui/
+    features/          one folder per feature: components, API slice, types
+    state/             store and the root API slice
 compose.yaml
 .env.example
 ```
@@ -159,7 +163,7 @@ compose.yaml
 
 - React Router in framework mode with `ssr: false`: a single-page app built to static files. Chrysos is private, sits behind a login and shows live data, so server rendering brings neither search ranking nor a useful first paint, and would add a Node process that forwards session cookies.
 - RTK Query is the only way the client fetches server data. Route loaders are not used for it, so there is one cache and one place for errors. Redux slices hold client-only state.
-- API hooks are generated from the server's OpenAPI schema into a committed file that is never edited by hand. Endpoints are given stable operation ids so hook names stay readable.
+- API hooks are written by hand. There is one root API slice, and each feature adds its endpoints to it with `injectEndpoints` in `state/<feature>-api-slice.ts`, with the request and response types in `<feature>.dto.ts`. Nothing checks those types against the server, so a change to a response updates both sides in the same pull request. Generating the hooks from the OpenAPI schema was ruled out: it adds a command, a committed generated file and a CI check to keep up.
 - shadcn/ui on Tailwind CSS, with light and dark themes following the system.
 - TypeScript in strict mode.
 - The home page shows the readiness result: working, a named dependency down, or server unreachable. A root error boundary and a not-found page complete the shell.
@@ -192,8 +196,8 @@ compose.yaml
 ### Checks and CI
 
 - Server: Ruff (format and lint), Pyright, pytest, and Alembic's check for a missing migration.
-- Client: type check and build, run locally, and a check that the generated API file is current.
-- GitHub Actions runs the server checks and the generated API file check on every pull request and on pushes to `main`, and builds the images without publishing them.
+- Client: type check and build, run locally.
+- GitHub Actions runs the server checks on every pull request and on pushes to `main`, and builds the images without publishing them.
 
 ### Docs to update
 
@@ -256,7 +260,7 @@ A starting point for `/to-tickets`:
 | 1 | Server package, settings, logging, error shape and liveness route, with tests, repo-wide editor and Git settings, and server CI | |
 | 2 | Compose `postgres` and `redis`, database session, Alembic with the empty revision, readiness route | 1 |
 | 3 | Worker with `ping`, its test, and the arq import rule | 2 |
-| 4 | Client with theme, store, generated API hooks and the home page | 2 |
+| 4 | Client with theme, store, API hooks and the home page | 2 |
 | 5 | PWA: manifest, service worker, update prompt | 4 |
 | 6 | Images for server, worker and client, and the full Compose stack | 3, 5 |
 | 7 | README, `CLAUDE.md`, remaining docs and the ADR, then the manual checks | 6 |

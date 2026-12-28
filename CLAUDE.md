@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Chrysos is mostly design docs plus the start of a backend and a client. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet), health routes (`GET /api/health` and `/api/health/ready`) and an arq worker with one example job, `ping`, with tests and CI. `compose.yaml` runs Postgres and Redis. `client/` holds the client's shell: a single-page app (ADR 0018) with light and dark themes, an empty Redux store, an error screen and a not-found page. It doesn't call the API yet. The design is the source of truth for what gets built:
+Chrysos is mostly design docs plus the start of a backend and a client. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet), health routes (`GET /api/health` and `/api/health/ready`) and an arq worker with one example job, `ping`, with tests and CI. `compose.yaml` runs Postgres and Redis. `client/` holds the client's shell: a single-page app (ADR 0018) with light and dark themes, a Redux store, an error screen, a not-found page and a home page that shows whether the server, Postgres and Redis are reachable. The design is the source of truth for what gets built:
 
 - `docs/README.md`: index of all docs
 - `docs/concepts/`: what Chrysos does and how each part works (playbooks, rule engine, screener, journal, news, alerts, review, …), each ending with a "Data model" section listing the entities it owns; start with the "Overview" section of the root `README.md`
@@ -48,7 +48,7 @@ Client, run from `client/` (TypeScript via pnpm):
 
 ```bash
 pnpm install           # install deps
-pnpm dev               # dev server with reload, on port 5173
+pnpm dev               # dev server with reload, on port 5173; proxies /api to port 5175
 pnpm typecheck         # generate route types, then type check
 pnpm test              # all tests
 pnpm build             # static files in build/client
@@ -72,6 +72,15 @@ All server and worker code is in `server/app/`; [spec 01](spec/01-foundations.md
 - Only `modules/jobs/queue.py` and `worker.py` may import arq, which Ruff enforces. Other code queues work with `enqueue` from `queue.py`.
 - Routes take `SessionDep` and `RedisDep`. Services commit; a session that ends without a commit is rolled back.
 - `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture, which rolls back Postgres and flushes Redis afterwards. They use real Postgres and Redis, in databases of their own (`TEST_DATABASE_URL`, `TEST_REDIS_URL`). Worker tests queue a job with `enqueue`, call `run_worker(settings, burst=True)`, which returns once the queue is empty, and check the result; the `redis` fixture flushes the queue afterwards, and anything a job commits to Postgres is the test's to delete. Use `running(app)` from `tests/serving.py`, which undoes nothing, for a test that runs without one of them. Use `serve(app)` from `tests/serving.py` only to check logs; the one test of startup logs runs uvicorn as a subprocess.
+
+## Client layout
+
+All client code is in `client/src/`, imported as `@/`.
+
+- `features/<feature>/`: a feature's `components/`, `state/` and `<feature>.dto.ts` (request and response types). Copy `features/health/`. Route modules in `app/routes/` stay thin and render feature components.
+- RTK Query is the only way to fetch server data; never use route loaders for it. `state/api-slice.ts` holds the one `createApi` call. Each feature adds its endpoints with `apiSlice.injectEndpoints` in `state/<feature>-api-slice.ts` and exports the hooks from there.
+- Hooks and response types are written by hand, never generated. When a server response changes, update the matching `<feature>.dto.ts` in the same change.
+- Read a failed request with `getErrorBody` (`lib/api-error.ts`), which returns the server's `{code, message, details}`, or `null` if the server was never reached.
 
 ## What Chrysos is
 

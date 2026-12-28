@@ -7,4 +7,10 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  server: {
+    proxy: {
+      // As Caddy does in production, so both use the same relative URLs.
+      "/api": "http://127.0.0.1:5175",
+    },
+  },
 });
