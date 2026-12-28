@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Chrysos is mostly design docs plus the start of a backend. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet) and health routes (`GET /api/health` and `/api/health/ready`), with tests and CI. `compose.yaml` runs Postgres and Redis. There is no frontend or worker yet. The design is the source of truth for what gets built:
+Chrysos is mostly design docs plus the start of a backend. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet), health routes (`GET /api/health` and `/api/health/ready`) and an arq worker with one example job, `ping`, with tests and CI. `compose.yaml` runs Postgres and Redis. There is no frontend yet. The design is the source of truth for what gets built:
 
 - `docs/README.md`: index of all docs
 - `docs/concepts/`: what Chrysos does and how each part works (playbooks, rule engine, screener, journal, news, alerts, review, …), each ending with a "Data model" section listing the entities it owns; start with the "Overview" section of the root `README.md`
@@ -35,6 +35,9 @@ uv run alembic upgrade head  # apply migrations; the server never does
 uv run alembic revision --autogenerate -m "add ticker"  # after a model change
 uv run alembic check   # fail if a model changed without a migration
 uv run fastapi dev --port 5175  # dev server with reload, API docs at /api/docs
+uv run python -m app.modules.jobs.worker  # worker; stop it with Ctrl+C
+uv run python -m app.modules.jobs.worker --check  # exits with 0 if a running worker is healthy
+uv run watchfiles --sigint-timeout 10 app.modules.jobs.worker.start app  # worker with reload; on Windows a reload kills the job in progress, which reruns later
 uv run ruff format .   # format
 uv run ruff check .    # lint
 uv run pyright         # type check
@@ -55,8 +58,9 @@ All server and worker code is in `server/app/`; [spec 01](spec/01-foundations.md
 - `common/`, `config/`, `db/` and `lib/`: shared code. `modules` may import these; they never import `modules`. One module uses another through its service.
 - Code used by one module stays in it until a second one needs it.
 - Tables subclass `Table` (`db/base.py`) in their module's `models.py`, which Alembic finds by itself. Every migration must run in both directions.
+- Only `modules/jobs/queue.py` and `worker.py` may import arq, which Ruff enforces. Other code queues work with `enqueue` from `queue.py`.
 - Routes take `SessionDep` and `RedisDep`. Services commit; a session that ends without a commit is rolled back.
-- `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture, which rolls back Postgres and flushes Redis afterwards. They use real Postgres and Redis, in databases of their own (`TEST_DATABASE_URL`, `TEST_REDIS_URL`). Use `running(app)` from `tests/serving.py`, which undoes nothing, for a test that runs without one of them. Use `serve(app)` from `tests/serving.py` only to check logs; the one test of startup logs runs uvicorn as a subprocess.
+- `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture, which rolls back Postgres and flushes Redis afterwards. They use real Postgres and Redis, in databases of their own (`TEST_DATABASE_URL`, `TEST_REDIS_URL`). Worker tests queue a job with `enqueue`, call `run_worker(settings, burst=True)`, which returns once the queue is empty, and check the result; the `redis` fixture flushes the queue afterwards, and anything a job commits to Postgres is the test's to delete. Use `running(app)` from `tests/serving.py`, which undoes nothing, for a test that runs without one of them. Use `serve(app)` from `tests/serving.py` only to check logs; the one test of startup logs runs uvicorn as a subprocess.
 
 ## What Chrysos is
 

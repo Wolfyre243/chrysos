@@ -1,10 +1,16 @@
 import asyncio
+import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
+
+LOG_LINE = re.compile(
+  r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z "
+  r"(DEBUG|INFO|WARNING|ERROR|CRITICAL) [\w.]+: .+"
+)
 
 
 @asynccontextmanager

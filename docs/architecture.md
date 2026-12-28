@@ -25,7 +25,8 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 
 ## Deployment
 
-- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. `compose.yaml` has `postgres` and `redis` so far; development runs the rest natively.
+- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. `compose.yaml` has `postgres` and `redis` so far; development runs the rest natively, the worker included: on Windows it handles Ctrl+C itself, since arq can't there.
+- When stopped, `worker` gives its jobs 5 seconds to finish and puts the rest back in the queue. It reports its health to Redis every 30 seconds through arq's health check, which `python -m app.modules.jobs.worker --check` reads.
 - Migrations are applied by an explicit command (`alembic upgrade head`), never by `server` or `worker` on startup, since the two would race.
 - The history store's Parquet files sit on a host directory bind-mounted into `worker` (read-write, the only writer) and `server` (read-only).
 - OpenD has no official Docker image as far as known; community images exist. Before using one, confirm it pulls the official OpenD binary and supports headless first-login phone verification.
