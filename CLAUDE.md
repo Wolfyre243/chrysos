@@ -79,7 +79,7 @@ A self-hosted personal command center for stocks and options trading, for a smal
 
 ### Specs
 
-Specs are Markdown files in `spec/`, never GitHub issues, each written on its own `spec/<NN>-<slug>` branch from `dev`. Read `docs/agents/specs.md` before writing one, turning one into tickets or implementing one.
+Specs are Markdown files in `spec/`, never GitHub issues, each written on its own `spec/<NN>-<slug>` branch from `main`. Read `docs/agents/specs.md` before writing one, turning one into tickets or implementing one.
 
 ### Issue tracker
 

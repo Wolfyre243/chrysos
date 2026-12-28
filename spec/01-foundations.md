@@ -193,7 +193,7 @@ compose.yaml
 
 - Server: Ruff (format and lint), Pyright, pytest, and Alembic's check for a missing migration.
 - Client: Biome, type check, build, and a check that the generated API file is current.
-- GitHub Actions runs both on every pull request and on pushes to `dev` and `main`, and builds the images without publishing them.
+- GitHub Actions runs both on every pull request and on pushes to `main`, and builds the images without publishing them.
 
 ### Docs to update
 
