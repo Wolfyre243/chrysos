@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -7,7 +7,7 @@ from redis.asyncio import Redis
 
 
 @asynccontextmanager
-async def open_redis(url: str) -> AsyncIterator[Redis]:
+async def open_redis(url: str) -> AsyncGenerator[Redis]:
   """Opens the client and closes it at the end. Connects on first use."""
   redis = Redis.from_url(url)
   try:

@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -14,7 +14,7 @@ type Sessions = async_sessionmaker[AsyncSession]
 
 
 @asynccontextmanager
-async def open_engine(url: str) -> AsyncIterator[AsyncEngine]:
+async def open_engine(url: str) -> AsyncGenerator[AsyncEngine]:
   """Opens the engine and closes it at the end. Connects on first use."""
   # A connection that died while idle, as when Postgres restarts, is replaced
   # instead of failing the request that picks it up.
