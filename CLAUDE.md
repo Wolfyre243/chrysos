@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Chrysos is mostly design docs plus the start of a backend. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet), health routes (`GET /api/health` and `/api/health/ready`) and an arq worker with one example job, `ping`, with tests and CI. `compose.yaml` runs Postgres and Redis. There is no frontend yet. The design is the source of truth for what gets built:
+Chrysos is mostly design docs plus the start of a backend and a client. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet), health routes (`GET /api/health` and `/api/health/ready`) and an arq worker with one example job, `ping`, with tests and CI. `compose.yaml` runs Postgres and Redis. `client/` holds the client's shell: a single-page app (ADR 0018) with light and dark themes, an empty Redux store, an error screen and a not-found page. It doesn't call the API yet. The design is the source of truth for what gets built:
 
 - `docs/README.md`: index of all docs
 - `docs/concepts/`: what Chrysos does and how each part works (playbooks, rule engine, screener, journal, news, alerts, review, …), each ending with a "Data model" section listing the entities it owns; start with the "Overview" section of the root `README.md`
@@ -44,9 +44,20 @@ uv run pyright         # type check
 uv run pytest          # all tests; needs Postgres and Redis up
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and on pushes to `main`. Settings come from `.env` at the repo root; copy `.env.example` and fill in the blanks.
+Client, run from `client/` (TypeScript via pnpm):
 
-Code style is set in `server/ruff.toml`: 80-column lines, double quotes, 2-space indents.
+```bash
+pnpm install           # install deps
+pnpm dev               # dev server with reload, on port 5173
+pnpm typecheck         # generate route types, then type check
+pnpm test              # all tests
+pnpm build             # static files in build/client
+pnpm exec prettier --write .  # format
+```
+
+CI (`.github/workflows/ci.yml`) runs the backend checks on every pull request and on pushes to `main`. Settings come from `.env` at the repo root; copy `.env.example` and fill in the blanks.
+
+Code style is set in `server/ruff.toml` and `client/.prettierrc`: 80-column lines, 2-space indents and double quotes, except single quotes in JSX attributes.
 
 `server/.claude/skills/fastapi` (and its `.agents/skills` twin) is a symlink into `.venv`, managed by Library Skills, so it is broken until `uv sync` has run. Repair managed skill links with `uvx library-skills --claude` rather than editing them by hand.
 
@@ -68,7 +79,7 @@ A self-hosted personal command center for stocks and options trading, for a smal
 
 ## Planned stack
 
-- Frontend: TypeScript (pnpm), React Router (framework mode), shadcn/ui, Redux Toolkit with RTK Query, TradingView `lightweight-charts`.
+- Frontend: TypeScript (pnpm), React Router (framework mode, `ssr: false`), shadcn/ui, Redux Toolkit with RTK Query, TradingView `lightweight-charts`.
 - Backend: Python (uv), FastAPI, SQLModel, Alembic migrations, PostgreSQL. Redis for disposable state only: cache, rate limiter, latest screener results and the arq job queue. Market history (chain snapshots, daily bars) as Parquet files queried with DuckDB.
 - Docker Compose services: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. During development OpenD runs natively on Windows.
 - Market data: moomoo OpenAPI via OpenD long term; Phase 0 uses yfinance as the `MarketDataProvider` while OpenD is evaluated. LLM is OpenAI. Notifications are Postgres rows read by the in-app inbox; optional channels (Discord first) also broadcast the public ones, fire-and-forget.
