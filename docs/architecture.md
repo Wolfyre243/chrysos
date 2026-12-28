@@ -1,154 +1,85 @@
 # Chrysos architecture
 
-Technical design behind [features.md](features.md). See [entities.md](entities.md) for the data model.
+Stack, deployment and external dependencies. For how the system behaves, see the [concepts](README.md#concepts); for the data model, see the index in [data-model.md](references/data-model.md).
 
 ## Stack
 
-| Layer         | Choice                                    |
-| ------------- | ----------------------------------------- |
-| Frontend      | React Router, shadcn/ui                   |
-| Charts        | TradingView `lightweight-charts`          |
-| Backend       | FastAPI (Python)                          |
-| Database      | Postgres                                  |
-| Market data   | moomoo OpenAPI via OpenD (first provider) |
-| LLM           | OpenAI (behind an adapter)                |
-| Notifications | Discord webhooks (in-app later)           |
+**Frontend**
+- Typescript (pnpm)
+- React Router (framework mode)
+- shadcn/ui for components library base
+- Redux (RTK Query) for state management and frontend caching of API calls
+- TradingView `lightweight-charts` for charting
+
+**Backend**
+- Python (uv)
+- FastAPI
+- SQLModel as the ORM
+- Alembic for migrations
+
+**Data stores**
+- PostgreSQL: application data (users, playbooks, journal, screeners, alerts, news).
+- Redis: disposable data only, such as cached chain fetches and quotes, each screener's latest results ([ADR 0012](adr/0012-screener-results-live-only-in-redis.md)), the shared rate-limiter state and the job queue. Anything that must survive a restart lives in Postgres or the history store.
+- Job queue: arq with Redis as its broker. Schedules are code and job records are Postgres rows, so the queue holds nothing that can't be rebuilt, and arq can be replaced (see [jobs](concepts/scheduling-and-time.md#jobs) and [ADR 0013](adr/0013-one-dispatcher-with-jobs-in-postgres.md)).
+- History store: [history](concepts/market-data.md#history) (chain snapshots and daily bars) as Parquet files, partitioned by market date and queried with DuckDB through the `HistoryStore` interface. Recorded from Phase 1; bought history lands in the same layout (see [ADR 0010](adr/0010-market-history-in-parquet.md)).
 
 ## Deployment
 
-- Docker Compose stack: `postgres`, `api`, `worker`, `web`, `opend`.
-- Target host: a mini PC running a Proxmox VM. A Raspberry Pi is ruled out: performance aside, OpenD's Linux build appears to be x86-64 only (to verify).
+- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`.
+- The history store's Parquet files sit on a host directory bind-mounted into `worker` (read-write, the only writer) and `server` (read-only).
 - OpenD has no official Docker image as far as known; community images exist. Before using one, confirm it pulls the official OpenD binary and supports headless first-login phone verification.
 - During development, OpenD runs natively on Windows.
 - The second user connects through Tailscale, so no ports are exposed publicly.
 
-## Adapters
+## Configuration
 
-Every external dependency sits behind an interface so providers can be swapped.
+- Connection details and secrets (database and Redis URLs, the history folder, OpenD's host and port, the OpenAI key, the Discord webhook) are environment variables, read into one `SystemSettings` class from `.env`. `.env.example` is committed; `.env` never is. See [system settings](concepts/system-settings.md).
+- Which provider serves which market data capability is code in `providers.py`, not configuration (see [wiring](concepts/market-data.md#wiring-sources)).
+- moomoo login credentials live in OpenD's own configuration, not in Chrysos.
+
+## External dependencies
+
+### Adapters
+
+This list is non-exhaustive. Every external dependency sits behind an interface so providers can be swapped.
 
 | Interface            | Responsibility                                                                                        | First implementation                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `MarketDataProvider` | Quotes, option chains, IV/greeks, price history, earnings calendar, fundamentals, consensus estimates | moomoo (OpenD); fundamentals and estimates to verify |
+| `MarketDataProvider` | Quotes, option chains, bars, earnings and estimates, fundamentals, rates, corporate actions, split into capability interfaces (see [providers](concepts/market-data.md#providers)) | yfinance (Phase 0), moomoo (OpenD) from Phase 1, Treasury for rates; fundamentals and estimates to verify |
 | `BrokerProvider`     | Positions and fills (read-only)                                                                       | None yet; interface only                             |
 | `NewsSource`         | Fetch and parse news items                                                                            | Generic RSS                                          |
 | `LLMProvider`        | Summaries and digests                                                                                 | OpenAI                                               |
-| `Notifier`           | Deliver alerts and digests                                                                            | Discord webhook                                      |
+| `Channel`            | Broadcast public notifications outside the app; optional                                              | Discord webhook                                      |
+
+Each market data provider makes its vendor calls through a gateway that applies a shared [rate limiter](concepts/rate-limiting.md) and logs every call (see [the gateway](concepts/market-data.md#the-gateway) and [ADR 0014](adr/0014-providers-own-how-they-call-their-vendor.md)).
 
 Broker credentials, if ever added, are read-only. Chrysos records trades and never places orders.
 
-## Users and access
+### Market data providers
 
-- Two users (owner and one friend). There is no signup UI; users are created with a CLI script.
-- Simple session-based login and logout.
-- Private per user: journals, positions, trade records, playbooks, reviews, alert rules, screeners, digests.
-- Watchlists: public (visible to all Chrysos users) or private (owner only).
-- Shared globally: market data cache, chain snapshots, news sources, articles and their summaries.
+Each capability (`ChainSource`, `QuoteSource`, `BarSource`, `EarningsSource`, `FundamentalsSource`, `RateSource`, `CorporateActionSource`) is wired to exactly one provider in `Sources`, or left unwired, with no fallback between them (see [market data](concepts/market-data.md#wiring-sources)).
 
-User settings cover timezone, the soft enforcement toggle, the Discord webhook URL, and the weekly review day and time.
+- yfinance: chains, quotes and bars for Phase 0, while OpenD is evaluated (see [roadmap.md](roadmap.md)). Its bars are always split-adjusted, so it can't supply unadjusted history.
+- moomoo OpenAPI via OpenD: the long-term provider for chains, quotes, bars and corporate actions, and the source of recorded history from Phase 1.
+- US Treasury (home.treasury.gov): the daily par yield curve, behind `RateSource`. Free and official.
+- Bought history (Phase 2): loaded by an importer script, not a provider; the vendor is not chosen yet.
 
-## Market data
+#### moomoo OpenD
 
-- Data comes through `MarketDataProvider`: quotes, option chains with IV and greeks, price history, earnings dates, fundamentals and consensus earnings estimates.
-- Results are cached in Postgres. There is no universal ticker master table; tickers are cached on demand.
-- A token-bucket rate limiter enforces provider quotas. Long jobs spread their calls over time instead of trying to evade limits.
-- Provider calls are logged so quota usage is visible.
+> Open: see [OQ-006](open-questions.md#oq-006)
 
-### Chain snapshots
+### LLM
 
-- End-of-day snapshots cover every watchlist ticker and every open position.
-- Until enough history exists, history-dependent indicators such as IV rank and IV percentile show "insufficient history".
-- Expected volume is roughly 15 million option rows per year for about 20 watchlist tickers. Snapshot tables are partitioned by date.
+- OpenAI Platform, behind `LLMProvider`. Spend is capped near USD 5 a month (see [news and digests](concepts/news-and-digests.md#llm-budget)).
 
-### To verify
+### Notifications
 
-- moomoo OpenAPI request limits for chain and snapshot calls.
-- Whether the moomoo account is entitled to live US options quotes (OPRA).
-- Whether moomoo provides fundamentals and consensus earnings estimates. If not, they need a second `MarketDataProvider` implementation.
+- In-app notifications are rows in Postgres that the inbox reads, not an adapter (see [notifications](concepts/notifications.md#visibility-and-the-inbox)).
+- Channels broadcast public notifications outside the app. Each is optional: a self-hosted deployment turns on the ones it wants by filling in their settings, and works fully with none (see [channels](concepts/notifications.md#channels)).
+- Discord is the first channel: one webhook into a shared server. The webhook URL works as a credential, since anyone holding it can post, so it is set as an environment variable (`DISCORD_WEBHOOK_URL`, see [system settings](concepts/system-settings.md#variables)) rather than stored in the database.
 
-## Analytics registry
+### News feeds
 
-Every indicator or calculator is a plugin registered in code. Each plugin declares:
+Candidate sources are CNBC, MarketWatch, Nasdaq, Fed press releases, SEC EDGAR, and per-ticker feeds from Yahoo Finance and Google News. Avoid scraping the Unusual Whales Discord or site; replicating their calculations from raw data is the cleaner path.
 
-| Field        | Meaning                                               |
-| ------------ | ----------------------------------------------------- |
-| `id`, `name` | Identifier and display name                           |
-| `version`    | Bumped whenever the formula changes                   |
-| `scope`      | `stock`, `option` or `spread`                         |
-| `requires`   | Data needed: `chain`, `price_history`, `fundamentals` |
-| `params`     | Parameter schema (e.g. front/back DTE targets)        |
-| `output`     | `scalar`, `per_strike_series` or `term_curve`         |
-
-The output type selects the visualisation on the ticker page, and scalar outputs can be used as screener filters. Snapshots store the indicator version, so historical values are only compared within the same formula version. New stock or option indicators can be added without changes elsewhere.
-
-Fundamentals metrics such as P/E, and the in-house health score, are registered the same way (`scope` stock, `requires` fundamentals), so they work as screener filters and rule conditions. They wait on confirming a fundamentals source (see "To verify" under Market data).
-
-## Rule engine
-
-A single rule format and evaluator serves four features:
-
-| Feature           | Rules used                         | Evaluated against               |
-| ----------------- | ---------------------------------- | ------------------------------- |
-| Screener          | Playbook entry rules               | Universe tickers                |
-| Soft enforcement  | Playbook entry rules and checklist | Trade entry snapshot and plan   |
-| Management alerts | Playbook management rules          | Open positions                  |
-| Real-time alerts  | User alert rules                   | News events, prices, indicators |
-
-A rule references either an analytics registry indicator or a known field (position state, earnings, price, news). Rules can be combined with `all` / `any` groups.
-
-```
-{ "indicator": "forward_factor", "params": { "front_dte": 30, "back_dte": 60 }, "op": ">", "value": 0.2 }
-{ "field": "position.pnl_pct", "op": ">=", "value": 25 }
-{ "field": "earnings.days_until", "op": "<", "value": 7 }
-```
-
-## Playbook storage
-
-- Default templates (calendar, vertical, etc.) are hardcoded and versioned in code.
-- Each user's copy stores overrides on top of its template, so template improvements still reach fields the user has not overridden.
-- Every playbook change creates a new playbook version. Structural changes are stored as proposals until the weekly review applies or rejects them.
-
-## Screener pipeline
-
-The universe is the S&P 500 plus liquid optionable names, screened nightly as a background job. Rate limits are handled by doing less work:
-
-1. Stage 1 (cheap, whole universe): filter on price, average volume, options volume and earnings date using snapshot-level data. Expected to cut roughly 600 tickers to 50 to 100.
-2. Stage 2 (expensive, survivors only): fetch only the 2 or 3 expirations near the target DTE and only near-the-money strikes, then evaluate the playbook's entry rules.
-3. Save the hits as screener results and send one alert for the run listing the top hits.
-
-The rate limiter spreads calls across the overnight window.
-
-## News pipeline
-
-Sources are managed from the UI (add, remove, enable, disable, poll interval, priority). Source types are RSS (a generic parser covers most), SEC EDGAR Atom feeds, and HTML scrapers where needed.
-
-Candidate sources are CNBC, MarketWatch, Nasdaq, Fed press releases, SEC EDGAR, and per-ticker feeds from Yahoo Finance and Google News. Reuters discontinued its public RSS feeds around 2020 and needs an alternative. Avoid scraping the Unusual Whales Discord or site; replicating their calculations from raw data is the cleaner path.
-
-The LLM never reads raw articles. Ingestion runs in five steps:
-
-1. Poll sources and deduplicate by URL or title hash.
-2. Tag tickers deterministically (cashtags plus a ticker and company-name dictionary).
-3. Filter for relevance: open positions, watchlists, screener universe, macro sources.
-4. Summarise each relevant article once (headline plus lead paragraph) and cache the summary. Summaries are shared across users and digests.
-5. Build digests from cached summaries plus price moves and position state.
-
-## LLM budget
-
-- The monthly cap is about USD 5, covering article summaries, digests and an optional weekly summary of trade notes.
-- Digests run four times a day per user, about 120 runs per user per month.
-- Every LLM call logs its usage and cost. A budget guard stops non-essential calls when the cap is near.
-
-## Notifications
-
-- Discord webhook first; each user has their own.
-- In-app notifications come later as a second `Notifier` channel.
-- Every delivery is logged with status and errors.
-- Each alert rule has a cooldown to avoid repeated alerts.
-- Screener hits are batched: one message per screener run, not one per hit.
-- The weekly review reminder is a Discord message linking to the review.
-
-## Scheduling and time
-
-- All timestamps are stored in UTC.
-- All market-session logic runs in `America/New_York`, so US daylight saving changes are handled correctly.
-- User-facing schedules (weekly review) use each user's own timezone.
-- Scheduled jobs: end-of-day chain snapshots, nightly screener, news polling, session digests, management-rule checks, review reminders.
+> Open: see [OQ-007](open-questions.md#oq-007)
