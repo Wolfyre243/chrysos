@@ -10,7 +10,7 @@ Chrysos has a detailed design and almost no code: one FastAPI file with a single
 
 ## Solution
 
-Set up the monorepo once, with a server, a worker, a client, a database with migrations, and a Docker Compose stack that runs them together. Each part does almost nothing, but does it the way every later feature will. A developer can clone the repo, follow the README, and see a page in the browser that reports whether the server, Postgres and Redis are reachable. CI runs the same checks as the developer's machine.
+Set up the monorepo once, with a server, a worker, a client, a database with migrations, and a Docker Compose stack that runs them together. Each part does almost nothing, but does it the way every later feature will. A developer can clone the repo, follow the README, and see a page in the browser that reports whether the server, Postgres and Redis are reachable. CI runs the same server checks as the developer's machine.
 
 No trading feature is included. The page and the worker's one job exist to prove the wiring.
 
@@ -74,8 +74,8 @@ No trading feature is included. The page and the worker's one job exist to prove
 
 ### Working in the repo
 
-39. As a developer, I want formatting, linting and type checking for both languages, so that reviews are about behaviour.
-40. As a developer, I want CI to run the same commands I run locally, so that a local pass means a CI pass.
+39. As a developer, I want type checking for both languages, and formatting and linting for the server, so that reviews are about behaviour.
+40. As a developer, I want the server's CI to run the same commands I run locally, so that a local pass means a CI pass.
 41. As a coding agent, I want the commands, layout and conventions in `CLAUDE.md`, so that I follow them without rediscovering them.
 
 ## Implementation Decisions
@@ -161,7 +161,7 @@ compose.yaml
 - RTK Query is the only way the client fetches server data. Route loaders are not used for it, so there is one cache and one place for errors. Redux slices hold client-only state.
 - API hooks are generated from the server's OpenAPI schema into a committed file that is never edited by hand. Endpoints are given stable operation ids so hook names stay readable.
 - shadcn/ui on Tailwind CSS, with light and dark themes following the system.
-- TypeScript in strict mode. Biome formats and lints: one tool, and it doesn't rely on the TypeScript compiler API, which lint tools built on it may not support in TypeScript 7. Its settings match the server's (2 spaces, double quotes, 80 columns).
+- TypeScript in strict mode.
 - The home page shows the readiness result: working, a named dependency down, or server unreachable. A root error boundary and a not-found page complete the shell.
 
 ### PWA
@@ -192,8 +192,8 @@ compose.yaml
 ### Checks and CI
 
 - Server: Ruff (format and lint), Pyright, pytest, and Alembic's check for a missing migration.
-- Client: Biome, type check, build, and a check that the generated API file is current.
-- GitHub Actions runs both on every pull request and on pushes to `main`, and builds the images without publishing them.
+- Client: type check and build, run locally, and a check that the generated API file is current.
+- GitHub Actions runs the server checks and the generated API file check on every pull request and on pushes to `main`, and builds the images without publishing them.
 
 ### Docs to update
 
@@ -222,7 +222,7 @@ Test setup, which later features reuse:
 - The schema is built by running the migrations, so every test run exercises them.
 - Each HTTP test's writes are rolled back. Worker tests commit for real, so they clean up after themselves.
 
-The client has no automated tests yet, only type check, lint and build. The home page, installing the app, the update prompt and the full Compose stack are checked by hand using the list below. Client tests are to be decided in the first spec that gives the client real behaviour.
+The client has no automated tests yet, only type check and build. The home page, installing the app, the update prompt and the full Compose stack are checked by hand using the list below. Client tests are to be decided in the first spec that gives the client real behaviour.
 
 There is no prior art: these are the repo's first tests.
 
@@ -242,6 +242,7 @@ There is no prior art: these are the repo's first tests.
 - The history store and DuckDB, OpenD, LLM, news and Discord
 - The rule engine, playbooks, analytics and charts, including `lightweight-charts`
 - Client tests, browser end-to-end tests, and a CI run of the full Compose stack
+- Formatting and linting the client, and running its type check and build in CI
 - Publishing images, automatic deployment, backups and monitoring
 
 ## Further Notes
@@ -255,7 +256,7 @@ A starting point for `/to-tickets`:
 | 1 | Server package, settings, logging, error shape and liveness route, with tests, repo-wide editor and Git settings, and server CI | |
 | 2 | Compose `postgres` and `redis`, database session, Alembic with the empty revision, readiness route | 1 |
 | 3 | Worker with `ping`, its test, and the arq import rule | 2 |
-| 4 | Client with theme, store, generated API hooks and the home page, and client CI | 2 |
+| 4 | Client with theme, store, generated API hooks and the home page | 2 |
 | 5 | PWA: manifest, service worker, update prompt | 4 |
 | 6 | Images for server, worker and client, and the full Compose stack | 3, 5 |
 | 7 | README, `CLAUDE.md`, remaining docs and the ADR, then the manual checks | 6 |
