@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
@@ -5,7 +6,12 @@ from fastapi import FastAPI
 from httpx2 import AsyncClient
 
 from app.main import create_app
-from tests.services import ServiceSettings, alembic, recreate_database
+from tests.services import (
+  ServiceSettings,
+  alembic,
+  flush_redis,
+  recreate_database,
+)
 from tests.serving import running
 
 
@@ -23,9 +29,13 @@ def anyio_backend() -> str:
 
 @pytest.fixture(scope="session")
 def services() -> ServiceSettings:
-  """The tests' own Postgres, migrated from empty to the latest, and Redis."""
+  """The tests' own Postgres, migrated from empty to the latest, and Redis.
+
+  Both start empty, whatever an interrupted run left behind.
+  """
   services = ServiceSettings()
   recreate_database(services.test_database_url)
+  asyncio.run(flush_redis(services.test_redis_url))
   alembic(services.test_database_url, "upgrade", "head")
   return services
 

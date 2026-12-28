@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy import DateTime, MetaData, func
 from sqlmodel import Field, SQLModel
@@ -14,10 +14,6 @@ NAMING_CONVENTION = {
 }
 
 
-def utc_now() -> datetime:
-  return datetime.now(UTC)
-
-
 class Table(SQLModel):
   """Base of every table: `class Ticker(Table, table=True)`.
 
@@ -26,7 +22,11 @@ class Table(SQLModel):
 
   metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
-  # Postgres fills both on insert, so they read as None until then.
+  # Reads back what Postgres computed as part of each insert and update. A
+  # later read would need an await that attribute access can't do.
+  __mapper_args__ = {"eager_defaults": True}
+
+  # Postgres's clock sets both, so they read as None until the insert.
   created_at: datetime = Field(
     default=None,
     nullable=False,
@@ -37,7 +37,9 @@ class Table(SQLModel):
     default=None,
     nullable=False,
     sa_type=DateTime(timezone=True),
-    # Set here on update, since a value Postgres computed would have to be
-    # read back before the row could be used again.
-    sa_column_kwargs={"server_default": func.now(), "onupdate": utc_now},
+    sa_column_kwargs={
+      "server_default": func.now(),
+      # `now()` would be when the transaction started.
+      "onupdate": func.clock_timestamp(),
+    },
   )

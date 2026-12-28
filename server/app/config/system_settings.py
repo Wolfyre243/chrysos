@@ -19,7 +19,8 @@ class SystemSettings(BaseSettings):
     hide_input_in_errors=True,  # the input holds every secret
   )
 
-  # The alias is what an error about a missing setting calls it.
+  # The alias is what an error about a missing setting calls it. The `...`
+  # tells Pyright that `SystemSettings()` may leave these to the environment.
   database_url: SecretStr = Field(default=..., alias="DATABASE_URL")
   redis_url: str = Field(default=..., alias="REDIS_URL")
   log_level: LogLevel = "INFO"

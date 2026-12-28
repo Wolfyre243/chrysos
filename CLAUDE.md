@@ -56,7 +56,7 @@ All server and worker code is in `server/app/`; [spec 01](spec/01-foundations.md
 - Code used by one module stays in it until a second one needs it.
 - Tables subclass `Table` (`db/base.py`) in their module's `models.py`, which Alembic finds by itself. Every migration must run in both directions.
 - Routes take `SessionDep` and `RedisDep`. Services commit; a session that ends without a commit is rolled back.
-- `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture, which rolls back Postgres and flushes Redis afterwards. They use real Postgres and Redis, in databases of their own (`TEST_DATABASE_URL`, `TEST_REDIS_URL`). Use `serve(app)` from `tests/serving.py` only to check logs; the one test of startup logs runs uvicorn as a subprocess.
+- `tests/` mirrors `app/`. Tests send HTTP requests to the app with its lifespan running, through the `client` fixture, which rolls back Postgres and flushes Redis afterwards. They use real Postgres and Redis, in databases of their own (`TEST_DATABASE_URL`, `TEST_REDIS_URL`). Use `running(app)` from `tests/serving.py`, which undoes nothing, for a test that runs without one of them. Use `serve(app)` from `tests/serving.py` only to check logs; the one test of startup logs runs uvicorn as a subprocess.
 
 ## What Chrysos is
 

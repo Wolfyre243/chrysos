@@ -15,7 +15,7 @@ Three things are easy to confuse:
 One pydantic-settings class, `SystemSettings`, reads environment variables and the `.env` file at the repo root once per process. It lives in `app/config/system_settings.py`.
 
 - `.env` is never committed. `.env.example` is, listing every variable with a value that works in development, or blank for secrets. Docker Compose reads the same `.env`. A blank variable counts as missing.
-- Non-secrets have defaults that work in development, so a fresh checkout boots once its secrets are filled in.
+- Non-secrets have values that work in development, as defaults or in `.env.example`, so a fresh checkout boots once its secrets are filled in.
 - `DATABASE_URL` and `REDIS_URL` are required, since nothing runs without them. A process missing either stops at startup with a message naming it.
 - Other secrets are optional in the schema. Whatever uses one checks for it in its constructor, so a wired provider or adapter with a missing secret stops the process at startup instead of failing on its first call. A secret for something that isn't wired can stay blank. [Channels](notifications.md#channels) are the exception: they aren't wired, so a blank secret turns the channel off, which is logged at startup.
 - Only startup code reads `SystemSettings`. Each provider and adapter takes its own values as constructor arguments and never reads the environment itself, so tests build them with plain values.
@@ -53,20 +53,30 @@ On Windows, write `127.0.0.1` rather than `localhost`. Compose publishes on IPv4
 Each process builds its services once, at startup: `server` in its FastAPI lifespan, `worker` before its first job, and a backtest or script when it starts.
 
 1. Read `SystemSettings`.
-2. `build_infra(settings)` builds [`ProviderInfra`](market-data.md#the-gateway): the Redis client, the rate limiter and the call log that every provider shares.
-3. `build_sources(settings, infra)` constructs the wired providers, each checking its own settings, and returns [`Sources`](market-data.md#wiring-sources). Unwired capabilities are logged.
-4. Build `MarketData(clock, sources, cache, history)`, with a `LiveClock` in `server` and `worker` and a `ReplayClock` in a backtest.
-5. `worker` also calls `build_channels(settings)`, since notifications are raised by its jobs.
-6. `server` keeps `MarketData` on `app.state` and routes get it through a FastAPI dependency; `worker` passes it to its jobs. Nothing imports a module-level instance.
+2. Open the Postgres engine and the Redis client, and close both on shutdown. Neither connects until first used. `server` keeps them on `app.state`, and routes get a session through `SessionDep` and the client through `RedisDep`.
+3. `build_infra(settings, redis)` builds [`ProviderInfra`](market-data.md#the-gateway): the Redis client, the rate limiter and the call log that every provider shares.
+4. `build_sources(settings, infra)` constructs the wired providers, each checking its own settings, and returns [`Sources`](market-data.md#wiring-sources). Unwired capabilities are logged.
+5. Build `MarketData(clock, sources, cache, history)`, with a `LiveClock` in `server` and `worker` and a `ReplayClock` in a backtest.
+6. `worker` also calls `build_channels(settings)`, since notifications are raised by its jobs.
+7. `server` keeps `MarketData` on `app.state` and routes get it through a FastAPI dependency; `worker` passes it to its jobs. Nothing imports a module-level instance.
+
+Steps 3 to 6 arrive with the features that need them. With all of them in place:
 
 ```python
 @asynccontextmanager
 async def lifespan(app: FastAPI):
   settings = SystemSettings()
-  infra = build_infra(settings)
-  sources = build_sources(settings, infra)
-  app.state.market_data = MarketData(clock=LiveClock(), sources=sources, ...)
-  yield
+  async with (
+    open_engine(settings.database_url.get_secret_value()) as engine,
+    open_redis(settings.redis_url) as redis,
+  ):
+    app.state.engine = engine
+    app.state.sessions = session_factory(engine)
+    app.state.redis = redis
+    infra = build_infra(settings, redis)
+    sources = build_sources(settings, infra)
+    app.state.market_data = MarketData(clock=LiveClock(), sources=sources, ...)
+    yield
 
 
 def get_market_data(request: Request) -> MarketData:
