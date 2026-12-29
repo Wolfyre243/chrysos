@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 
-import { useAppUpdate } from "../hooks/use-app-update";
+import { useAppUpdate } from "../state/use-app-update";
 
 /** Offers to reload once a new version of Chrysos is ready. */
 export function UpdatePrompt() {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 const CHECK_INTERVAL = 60 * 60 * 1000;
 
@@ -19,13 +19,16 @@ export function useAppUpdate() {
     return () => controller.abort();
   }, []);
 
-  const dismiss = useCallback(() => setIsReady(false), []);
+  const dismiss = () => setIsReady(false);
 
   return { isReady, dismiss, reload };
 }
 
 async function watchForUpdates(onReady: () => void, signal: AbortSignal) {
   const { serviceWorker } = navigator;
+  // Another tab accepted the new version, so this one now runs an old one.
+  serviceWorker.addEventListener("controllerchange", onReady, { signal });
+
   let registration: ServiceWorkerRegistration;
   try {
     registration = await serviceWorker.register("/sw.js");
@@ -47,9 +50,6 @@ async function watchForUpdates(onReady: () => void, signal: AbortSignal) {
   notifyIfWaiting();
   watchInstalling();
   registration.addEventListener("updatefound", watchInstalling, { signal });
-
-  // Another tab accepted the new version, so this one now runs an old one.
-  serviceWorker.addEventListener("controllerchange", onReady, { signal });
 
   // Browsers look for a new version on navigation, which an installed app that
   // stays open may not do for days. Offline, the check fails and is skipped.
