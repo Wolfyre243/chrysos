@@ -1,0 +1,8 @@
+# Only what the image needs, so nothing local or secret can end up in it.
+*
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!app
+!migrations
+**/__pycache__
