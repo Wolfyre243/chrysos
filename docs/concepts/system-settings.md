@@ -40,13 +40,19 @@ These are in `.env` too, but aren't part of `SystemSettings`:
 
 | Variable            | Secret                     | Read by                                                                 |
 | ------------------- | -------------------------- | ----------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD` | Yes                        | Docker Compose, which sets it when it first creates the Postgres volume |
+| `POSTGRES_PASSWORD` | Yes                        | Docker Compose only; see [below](#in-compose)                           |
 | `TEST_DATABASE_URL` | Yes, it holds the password | The tests; the database name must end in `_test`                        |
 | `TEST_REDIS_URL`    | No                         | The tests; the database number can't be 0                               |
 
 The tests recreate their Postgres database and flush their Redis one, so they refuse to start if either URL points at the development one.
 
 On Windows, write `127.0.0.1` rather than `localhost`. Compose publishes on IPv4 only, and trying IPv6 first can stall each new connection for many seconds.
+
+## In Compose
+
+Containers reach Postgres and Redis by service name, not on `127.0.0.1`. So for `migrate`, `server` and `worker`, `compose.yaml` ignores the `DATABASE_URL` and `REDIS_URL` in `.env` and sets its own, building the first from `POSTGRES_PASSWORD`. Every other setting is passed on by name, so a new variable must also be added to `x-server` in `compose.yaml`. The containers never see the rest of `.env`.
+
+`POSTGRES_PASSWORD` goes into a URL as it is, so use only letters and digits. Postgres takes it when its volume is first created. Changing it in `.env` later doesn't change it in Postgres, and the connections fail until both match.
 
 ## Startup
 

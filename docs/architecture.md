@@ -26,9 +26,14 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 
 ## Deployment
 
-- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. `compose.yaml` has `postgres` and `redis` so far; development runs the rest natively, the worker included: on Windows it handles Ctrl+C itself, since arq can't there.
-- When stopped, `worker` gives its jobs 5 seconds to finish and puts the rest back in the queue. It reports its health to Redis every 30 seconds through arq's health check, which `python -m app.modules.jobs.worker --check` reads.
-- Migrations are applied by an explicit command (`alembic upgrade head`), never by `server` or `worker` on startup, since the two would race.
+- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. `compose.yaml` has all but `client` and `opend` so far, plus a one-shot `migrate`. Development starts only `postgres` and `redis` from it and runs the rest natively, the worker included: on Windows it handles Ctrl+C itself, since arq can't there.
+- `server`, `worker` and `migrate` run one image, built from `server/Dockerfile` as a non-root user, with different commands. `migrate` builds it.
+- Start order: `migrate` runs once `postgres` is healthy, applies the migrations and exits. `server` and `worker` start once `migrate` has succeeded and `redis` is healthy, so neither runs against an old schema. If a migration fails, neither starts.
+- `server`'s health check is `GET /api/health`, which touches no dependency. It publishes no port, since `client` will be the entry point. `postgres` and `redis` publish theirs on `127.0.0.1` for native development.
+- Compose reads the same `.env` as native development but sets the database and Redis hosts itself (see [system settings](concepts/system-settings.md#in-compose)).
+- Postgres data is in the named volume `postgres-data`, which outlives the containers.
+- When stopped, `worker` gives its jobs 5 seconds to finish and puts the rest back in the queue. It reports its health to Redis every 30 seconds through arq's health check, which `python -m app.modules.jobs.worker --check` reads. That command is its health check in Compose, where a stuck worker shows as unhealthy within about a minute. Compose waits 20 seconds before killing it, since giving back a job that hangs can take 9.
+- Migrations are applied by an explicit command (`alembic upgrade head`), never by `server` or `worker` on startup, since the two would race. In Compose, `migrate` runs it. The [README](../README.md#migrations) explains the workflow.
 - The history store's Parquet files sit on a host directory bind-mounted into `worker` (read-write, the only writer) and `server` (read-only).
 - OpenD has no official Docker image as far as known; community images exist. Before using one, confirm it pulls the official OpenD binary and supports headless first-login phone verification.
 - During development, OpenD runs natively on Windows.

@@ -1,5 +1,14 @@
 name: chrysos
 
+# What the server, the worker and the migrations share. The hosts are set here
+# because .env has the ones that native development uses.
+x-server: &server
+  image: chrysos-server
+  environment:
+    DATABASE_URL: postgresql+asyncpg://chrysos:${POSTGRES_PASSWORD}@postgres:5432/chrysos
+    REDIS_URL: redis://redis:6379/0
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
 services:
   postgres:
     image: postgres:18.7
@@ -43,6 +52,51 @@ services:
       retries: 10
       start_period: 10s
       start_interval: 1s
+
+  migrate:
+    <<: *server
+    build: server # the image that server and worker run too
+    command: alembic upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  server:
+    <<: *server
+    command: uvicorn app.main:app --host 0.0.0.0 --port 5175
+    depends_on: &after-migrate
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # Liveness only, so an outage of Postgres or Redis doesn't make the
+      # server look broken. The image has no curl.
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen("http://127.0.0.1:5175/api/health")
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+
+  worker:
+    <<: *server
+    command: python -m app.modules.jobs.worker
+    # Giving back a job that hangs takes up to 9 seconds, and Docker would
+    # kill the worker after 10.
+    stop_grace_period: 20s
+    depends_on: *after-migrate
+    healthcheck:
+      test: python -m app.modules.jobs.worker --check
+      interval: 15s
+      timeout: 10s
+      retries: 2
+      start_period: 30s
+      start_interval: 2s
 
 volumes:
   postgres-data:

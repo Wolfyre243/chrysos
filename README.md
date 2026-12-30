@@ -31,3 +31,150 @@ It is meant to replace paid tools such as Unusual Whales at close to zero cost. 
 - [Users and access](docs/concepts/users-and-access.md) and [scheduling and time](docs/concepts/scheduling-and-time.md) cover the cross-cutting rules.
 
 See [architecture.md](./docs/architecture.md) for the stack, deployment and external dependencies, and [data-model.md](./docs/references/data-model.md) for the index of entities (each concept page holds its own).
+
+## Running Chrysos
+
+You need [Docker](https://docs.docker.com/get-docker/). To develop, you also need [uv](https://docs.astral.sh/uv/) and [pnpm](https://pnpm.io/).
+
+First copy `.env.example` to `.env` and fill in the blanks. Pick any `POSTGRES_PASSWORD` made of letters and digits, and put the same one in the two database URLs. Postgres takes the password the first time it starts, so choose it before then.
+
+There are two ways to run the backend. Both use the same Postgres and Redis containers and the same data.
+
+| | For | Postgres and Redis | Migrations, server and worker |
+| --- | --- | --- | --- |
+| Native | Writing code | Docker | On your machine, reloading as you edit |
+| Compose | Operating it | Docker | Docker |
+
+Don't run both at once. The two workers would share one queue, so either could take a job.
+
+### Native, for development
+
+```bash
+docker compose up -d --wait postgres redis
+```
+
+Then, from `server/`:
+
+```bash
+uv sync                          # install dependencies
+uv run alembic upgrade head      # apply migrations
+uv run fastapi dev --port 5175   # server; API docs at http://127.0.0.1:5175/api/docs
+```
+
+The worker runs in a second terminal, also from `server/`:
+
+```bash
+uv run python -m app.modules.jobs.worker
+```
+
+The client runs in a third, from `client/`, and opens at http://localhost:5173:
+
+```bash
+pnpm install
+pnpm dev
+```
+
+### Compose, for the whole backend
+
+```bash
+docker compose up -d --build --wait
+```
+
+This builds the image and starts everything in order:
+
+1. `postgres` and `redis` start and become healthy.
+2. `migrate` brings the database up to date and exits. `Exited (0)` is its normal state.
+3. `server` and `worker` start. If `migrate` failed, they don't.
+
+The client isn't in Compose yet, and the server publishes no port, so for now you check it from inside:
+
+```bash
+docker compose exec server python -c "import urllib.request as r; print(r.urlopen('http://127.0.0.1:5175/api/health/ready').read())"
+```
+
+Day to day:
+
+| To | Run |
+| --- | --- |
+| See what is running and healthy | `docker compose ps -a` |
+| Follow the logs | `docker compose logs -f server worker` |
+| See why a migration failed | `docker compose logs migrate` |
+| Update after pulling new code | `docker compose up -d --build --wait` |
+| Stop everything and keep the data | `docker compose down` |
+| Open a database prompt | `docker compose exec postgres psql -U chrysos` |
+
+`docker compose down -v` also deletes the volume, and with it all your data.
+
+### Migrations
+
+The tables are defined twice: as Python classes in each feature's `models.py`, and as real tables in Postgres. Editing a class doesn't touch the database. A migration is a small script that makes the change there, and [Alembic](https://alembic.sqlalchemy.org/) writes and runs them. They are in `server/migrations/versions/` and are committed with the code that needs them.
+
+Each one names the migration before it, so together they form a chain. The newest is called `head`:
+
+```text
+(empty database) -> a9ca730f76f6 "empty first revision" -> 77c738139157 "add ticker" (head)
+```
+
+Postgres remembers where it is in that chain, in a table called `alembic_version` with a single row:
+
+```text
+ version_num
+--------------
+ a9ca730f76f6
+```
+
+`alembic upgrade head` reads that row, runs every migration after it in order, and updates the row. Here it would run only "add ticker". If the database is already at `head` it does nothing, so it is always safe to run again. A migration that fails is rolled back, leaving the database as it was.
+
+**Changing a table.** From `server/`, with Postgres running and up to date:
+
+1. Edit or add the class in the feature's `models.py`. Tables subclass `Table`:
+
+   ```python
+   class Ticker(Table, table=True):
+     id: int | None = Field(default=None, primary_key=True)
+     symbol: str = Field(unique=True)
+   ```
+
+2. Let Alembic compare the classes with your database and write the difference:
+
+   ```bash
+   uv run alembic revision --autogenerate -m "add ticker"
+   ```
+
+3. Read the new file. `upgrade()` makes the change and `downgrade()` undoes it; this one, shortened:
+
+   ```python
+   def upgrade() -> None:
+     op.create_table("ticker", sa.Column("id", ...), sa.Column("symbol", ...))
+
+
+   def downgrade() -> None:
+     op.drop_table("ticker")
+   ```
+
+   Autogenerate can't tell a rename from dropping one column and adding another, which would lose the data. Fix those by hand.
+
+4. Apply it, then commit it together with the model:
+
+   ```bash
+   uv run alembic upgrade head
+   ```
+
+Once a migration is on `main`, don't edit it. Databases that already ran it won't run it again, so add a new one.
+
+**Other commands**, also from `server/`:
+
+| To | Run |
+| --- | --- |
+| See where your database is | `uv run alembic current` |
+| List the chain | `uv run alembic history` |
+| Check that no model changed without a migration, as CI does | `uv run alembic check` |
+| Undo the latest migration, for example before switching branches | `uv run alembic downgrade -1` |
+
+Undoing a migration that added a table or column deletes the data in it.
+
+**Who runs them.** Natively, you do. In Compose, `migrate` does on every `docker compose up`. The server and worker never do, because they start together and would both try. For any other command in Compose, run it through `migrate`:
+
+```bash
+docker compose run --rm migrate alembic current
+```
