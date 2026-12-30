@@ -10,9 +10,14 @@ import {
 import type { Route } from "./+types/root";
 import "./app.css";
 import { StoreProvider } from "@/context/store-provider";
+import { UpdatePrompt } from "@/features/app-update/components/update-prompt";
 import { ThemeProvider } from "next-themes";
 
 export const links: Route.LinksFunction = () => [
+  { rel: "manifest", href: "/manifest.webmanifest" },
+  { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+  { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+  { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
     rel: "preconnect",
@@ -31,6 +36,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <meta charSet='utf-8' />
         <meta name='viewport' content='width=device-width, initial-scale=1' />
+        <meta
+          name='theme-color'
+          media='(prefers-color-scheme: light)'
+          content='#ffffff'
+        />
+        <meta
+          name='theme-color'
+          media='(prefers-color-scheme: dark)'
+          content='#0a0a0a'
+        />
         <Meta />
         <Links />
       </head>
@@ -45,6 +60,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {children}
             <ScrollRestoration />
           </main>
+          {/* Here rather than in App, so a page that crashes can still update. */}
+          <UpdatePrompt />
         </ThemeProvider>
         <Scripts />
       </body>

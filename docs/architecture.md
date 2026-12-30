@@ -10,6 +10,7 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 - shadcn/ui for components library base
 - Redux (RTK Query) for state management and frontend caching of API calls
 - TradingView `lightweight-charts` for charting
+- An installable app with a [service worker](#service-worker), so it opens without a connection
 
 **Backend**
 - Python (uv)
@@ -32,6 +33,15 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 - OpenD has no official Docker image as far as known; community images exist. Before using one, confirm it pulls the official OpenD binary and supports headless first-login phone verification.
 - During development, OpenD runs natively on Windows.
 - The second user connects through Tailscale, so no ports are exposed publicly.
+
+## Service worker
+
+The client is a progressive web app: `client/public/manifest.webmanifest` and its icons let a browser install it, and a service worker lets it open offline.
+
+- It caches only the client's own built files, and answers any page address with the cached `index.html`. It never caches or answers `/api`, so offline the app opens and says it can't reach the server rather than showing old data. Fonts come from Google Fonts and aren't cached, so offline text uses the system font.
+- A new version is downloaded in the background and waits. The app asks the user to reload, and only the tab where they accept reloads; other open tabs keep their prompt. One gap remains: React Router reloads a tab by itself when it can't load a page's code, which can happen when a tab still on the old version opens a page it hasn't loaded yet. With a single page this can't happen, so it must be solved when the second is added. An open app looks for a new version every hour and whenever it comes back into view.
+- Workbox (`workbox-build`) generates it after the build, from the `buildEnd` hook in `client/react-router.config.ts`. `vite-plugin-pwa` 2.0.0 was tried first and doesn't work with React Router 8 in framework mode: it ignores React Router's output folder, and runs before `index.html` is written, so its file list was empty. The build fails if Workbox warns, for example about a file too big to cache.
+- `pnpm dev` has no service worker. Browsers allow one only over HTTPS or on `localhost`, so installing from another device through Tailscale needs HTTPS, which `tailscale serve` can provide.
 
 ## Configuration
 
