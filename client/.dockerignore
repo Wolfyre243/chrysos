@@ -1,4 +1,11 @@
-.react-router
-build
-node_modules
-README.md
+# Only what the image needs, so nothing local or secret can end up in it.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!react-router.config.ts
+!tsconfig.json
+!vite.config.ts
+!Caddyfile
+!public
+!src

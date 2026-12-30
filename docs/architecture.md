@@ -26,10 +26,10 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 
 ## Deployment
 
-- Docker Compose stack: `postgres`, `redis`, `server`, `worker`, `client`, `opend`. `compose.yaml` has all but `client` and `opend` so far, plus a one-shot `migrate`. Development starts only `postgres` and `redis` from it and runs the rest natively, the worker included: on Windows it handles Ctrl+C itself, since arq can't there.
-- `server`, `worker` and `migrate` run one image, built from `server/Dockerfile` as a non-root user, with different commands. `migrate` builds it.
-- Start order: `migrate` runs once `postgres` is healthy, applies the migrations and exits. `server` and `worker` start once `migrate` has succeeded and `redis` is healthy, so neither runs against an old schema. If a migration fails, neither starts.
-- `server`'s health check is `GET /api/health`, which touches no dependency. It publishes no port, since `client` will be the entry point. `postgres` and `redis` publish theirs on `127.0.0.1` for native development.
+- Docker Compose stack: `postgres`, `redis`, `migrate`, `server`, `worker`, `client` and, from Phase 1, `opend`. Each is described [below](#services). Development starts only `postgres` and `redis` from it and runs the rest natively, the worker included: on Windows it handles Ctrl+C itself, since arq can't there.
+- `server`, `worker` and `migrate` run one image, built from `server/Dockerfile`, with different commands. `migrate` builds it. `client` has its own, built from `client/Dockerfile`. Both images are multi-stage, install from the lock files and run as a non-root user.
+- `server` and `worker` wait for `migrate` to succeed, so neither runs against an old schema. If a migration fails, neither starts, and nor does `client`, which waits for `server`.
+- `server`'s health check is `GET /api/health`, which touches no dependency. It publishes no port, since `client` is the entry point. `postgres` and `redis` publish theirs for native development. Every published port binds to `127.0.0.1`.
 - Compose reads the same `.env` as native development but sets the database and Redis hosts itself (see [system settings](concepts/system-settings.md#in-compose)).
 - Postgres data is in the named volume `postgres-data`, which outlives the containers.
 - When stopped, `worker` gives its jobs 5 seconds to finish and puts the rest back in the queue. It reports its health to Redis every 30 seconds through arq's health check, which `python -m app.modules.jobs.worker --check` reads. That command is its health check in Compose, where a stuck worker shows as unhealthy within about a minute. Compose waits 20 seconds before killing it, since giving back a job that hangs can take 9.
@@ -38,6 +38,28 @@ Stack, deployment and external dependencies. For how the system behaves, see the
 - OpenD has no official Docker image as far as known; community images exist. Before using one, confirm it pulls the official OpenD binary and supports headless first-login phone verification.
 - During development, OpenD runs natively on Windows.
 - The second user connects through Tailscale, so no ports are exposed publicly.
+
+### Services
+
+| Service | Role | Starts after | Published port |
+| --- | --- | --- | --- |
+| `postgres` | Application data, in a named volume | | 5432 |
+| `redis` | Disposable data, with no persistence and a memory cap | | 6379 |
+| `migrate` | Applies the migrations, then exits | `postgres` healthy | |
+| `server` | FastAPI | `migrate` succeeded, `redis` healthy | |
+| `worker` | arq | `migrate` succeeded, `redis` healthy | |
+| `client` | Caddy: the built client, and a proxy to `server` | `server` healthy | 8080 |
+| `opend` | Market data from moomoo; not in `compose.yaml` until Phase 1 | | |
+
+### Caddy
+
+[Caddy](https://caddyserver.com/) is the web server in the `client` image, configured by `client/Caddyfile`. The client and the API share its address, so session cookies need no cross-origin rules.
+
+- `/api` and everything under it goes to `server`, so an unknown path there gets the API's own error shape. If `server` is down, Caddy answers 502 with no body, which the client shows as the server being unreachable.
+- Any other path returns the built file with that name, or `index.html` if there is none, so a deep link opens the app.
+- Files under `/assets/` have a hash of their content in their name, so browsers keep them for a year. Browsers must check everything else, including `index.html` and the service worker, for a newer version before each use.
+- It serves plain HTTP. HTTPS, where needed, comes from whatever is in front of it, such as `tailscale serve`.
+- Port 8080 differs from the dev server's 5173 on purpose. A service worker belongs to an address, so on a shared one the built client's would take over the page during development.
 
 ## Service worker
 
