@@ -38,9 +38,9 @@ You need [Docker](https://docs.docker.com/get-docker/). To develop, you also nee
 
 First copy `.env.example` to `.env` and fill in the blanks. Pick any `POSTGRES_PASSWORD` made of letters and digits, and put the same one in the two database URLs. Postgres takes the password the first time it starts, so choose it before then.
 
-There are two ways to run the backend. Both use the same Postgres and Redis containers and the same data.
+There are two ways to run Chrysos. Both use the same Postgres and Redis containers and the same data.
 
-| | For | Postgres and Redis | Migrations, server and worker |
+| | For | Postgres and Redis | Migrations, server, worker and client |
 | --- | --- | --- | --- |
 | Native | Writing code | Docker | On your machine, reloading as you edit |
 | Compose | Operating it | Docker | Docker |
@@ -74,35 +74,30 @@ pnpm install
 pnpm dev
 ```
 
-### Compose, for the whole backend
+### Compose, for the whole stack
 
 ```bash
 docker compose up -d --build --wait
 ```
 
-This builds the image and starts everything in order:
+This builds the images and starts everything in order:
 
 1. `postgres` and `redis` start and become healthy.
 2. `migrate` brings the database up to date and exits. `Exited (0)` is its normal state.
 3. `server` and `worker` start. If `migrate` failed, they don't.
+4. `client` starts once `server` is healthy.
 
-The client isn't in Compose yet, and the server publishes no port, so for now you check it from inside:
-
-```bash
-docker compose exec server python -c "import httpx; print(httpx.get('http://127.0.0.1:5175/api/health/ready').text)"
-```
-
-It prints `{"status":"ok"}`, or an error that says which of Postgres and Redis failed.
+Then open http://localhost:8080. The home page says that everything is working, or which part isn't. The API is at the same address under `/api`, with its docs at http://localhost:8080/api/docs.
 
 Day to day:
 
 | To | Run |
 | --- | --- |
 | See what is running and healthy | `docker compose ps -a` |
-| Follow the logs | `docker compose logs -f server worker` |
+| Follow the logs | `docker compose logs -f server worker client` |
 | See why a migration failed | `docker compose logs migrate` |
 | Update after pulling new code | `docker compose up -d --build --wait` |
-| Switch to native development | `docker compose stop server worker` |
+| Switch to native development | `docker compose stop client server worker` |
 | Stop everything and keep the data | `docker compose down` |
 | Open a database prompt | `docker compose exec postgres psql -U chrysos` |
 

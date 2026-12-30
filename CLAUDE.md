@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Chrysos is mostly design docs plus the start of a backend and a client. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet), health routes (`GET /api/health` and `/api/health/ready`) and an arq worker with one example job, `ping`, with tests and CI. `compose.yaml` runs Postgres, Redis, the migrations, the server and the worker; the client isn't in it yet. `client/` holds the client's shell: a single-page app (ADR 0018) with light and dark themes, a Redux store, an error screen, a not-found page and a home page that shows whether the server, Postgres and Redis are reachable. It can be installed, opens offline through a service worker, and asks before reloading into a new version. The design is the source of truth for what gets built:
+Chrysos is mostly design docs plus the start of a backend and a client. `server/` holds a FastAPI app with settings, logging, error handling, Postgres and Redis connections, Alembic migrations (no tables yet), health routes (`GET /api/health` and `/api/health/ready`) and an arq worker with one example job, `ping`, with tests and CI. `compose.yaml` runs Postgres, Redis, the migrations, the server, the worker and the client, whose image serves the built files with Caddy and proxies `/api` to the server. `client/` holds the client's shell: a single-page app (ADR 0018) with light and dark themes, a Redux store, an error screen, a not-found page and a home page that shows whether the server, Postgres and Redis are reachable. It can be installed, opens offline through a service worker, and asks before reloading into a new version. The design is the source of truth for what gets built:
 
 - `docs/README.md`: index of all docs
 - `docs/concepts/`: what Chrysos does and how each part works (playbooks, rule engine, screener, journal, news, alerts, review, …), each ending with a "Data model" section listing the entities it owns; start with the "Overview" section of the root `README.md`
@@ -27,7 +27,7 @@ Postgres and Redis, run from anywhere in the repo:
 docker compose up -d --wait postgres redis
 ```
 
-The whole backend in containers, built from `server/Dockerfile`. Stop the native worker first, since both take jobs from the same queue:
+The whole stack in containers, built from `server/Dockerfile` and `client/Dockerfile`, at http://localhost:8080. Stop the native worker first, since both take jobs from the same queue:
 
 ```bash
 docker compose up -d --build --wait
@@ -61,7 +61,7 @@ pnpm build             # static files in build/client
 pnpm exec prettier --write .  # format
 ```
 
-CI (`.github/workflows/ci.yml`) runs the backend checks and builds the image on every pull request and on pushes to `main`. Settings come from `.env` at the repo root; copy `.env.example` and fill in the blanks. Containers get only the variables that `x-server` in `compose.yaml` names, so add new ones there too.
+CI (`.github/workflows/ci.yml`) runs the backend checks and builds the images on every pull request and on pushes to `main`. Settings come from `.env` at the repo root; copy `.env.example` and fill in the blanks. Containers get only the variables that `x-server` in `compose.yaml` names, so add new ones there too.
 
 Code style is set in `server/ruff.toml` and `client/.prettierrc`: 80-column lines, 2-space indents and double quotes, except single quotes in JSX attributes.
 
