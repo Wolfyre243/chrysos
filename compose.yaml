@@ -7,7 +7,7 @@ x-server: &server
   environment:
     DATABASE_URL: postgresql+asyncpg://chrysos:${POSTGRES_PASSWORD}@postgres:5432/chrysos
     REDIS_URL: redis://redis:6379/0
-    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    LOG_LEVEL: ${LOG_LEVEL:-} # blank means the default
 
 services:
   postgres:

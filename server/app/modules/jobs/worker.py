@@ -17,7 +17,8 @@ from app.modules.health import service as health
 from app.modules.jobs.queue import open_queue
 
 # Seconds a stopped worker gives its jobs to finish before it gives them back.
-# Docker kills a container 10 seconds after asking it to stop.
+# Giving one back can take a few more, and Compose kills the worker 20 seconds
+# after asking it to stop.
 STOP_WAIT = 5
 
 # Seconds between health reports. A stuck worker's last one expires a second

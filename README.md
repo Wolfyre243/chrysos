@@ -64,7 +64,7 @@ uv run fastapi dev --port 5175   # server; API docs at http://127.0.0.1:5175/api
 The worker runs in a second terminal, also from `server/`:
 
 ```bash
-uv run python -m app.modules.jobs.worker
+uv run watchfiles --sigint-timeout 10 app.modules.jobs.worker.start app
 ```
 
 The client runs in a third, from `client/`, and opens at http://localhost:5173:
@@ -89,8 +89,10 @@ This builds the image and starts everything in order:
 The client isn't in Compose yet, and the server publishes no port, so for now you check it from inside:
 
 ```bash
-docker compose exec server python -c "import urllib.request as r; print(r.urlopen('http://127.0.0.1:5175/api/health/ready').read())"
+docker compose exec server python -c "import httpx; print(httpx.get('http://127.0.0.1:5175/api/health/ready').text)"
 ```
+
+It prints `{"status":"ok"}`, or an error that says which of Postgres and Redis failed.
 
 Day to day:
 
@@ -100,6 +102,7 @@ Day to day:
 | Follow the logs | `docker compose logs -f server worker` |
 | See why a migration failed | `docker compose logs migrate` |
 | Update after pulling new code | `docker compose up -d --build --wait` |
+| Switch to native development | `docker compose stop server worker` |
 | Stop everything and keep the data | `docker compose down` |
 | Open a database prompt | `docker compose exec postgres psql -U chrysos` |
 
@@ -109,7 +112,7 @@ Day to day:
 
 The tables are defined twice: as Python classes in each feature's `models.py`, and as real tables in Postgres. Editing a class doesn't touch the database. A migration is a small script that makes the change there, and [Alembic](https://alembic.sqlalchemy.org/) writes and runs them. They are in `server/migrations/versions/` and are committed with the code that needs them.
 
-Each one names the migration before it, so together they form a chain. The newest is called `head`:
+Each one names the migration before it, so together they form a chain. The newest is called `head`. With a second migration, for example, it would be:
 
 ```text
 (empty database) -> a9ca730f76f6 "empty first revision" -> 77c738139157 "add ticker" (head)
@@ -131,8 +134,8 @@ Postgres remembers where it is in that chain, in a table called `alembic_version
 
    ```python
    class Ticker(Table, table=True):
-     id: int | None = Field(default=None, primary_key=True)
-     symbol: str = Field(unique=True)
+     symbol: str = Field(primary_key=True)
+     name: str
    ```
 
 2. Let Alembic compare the classes with your database and write the difference:
@@ -145,7 +148,7 @@ Postgres remembers where it is in that chain, in a table called `alembic_version
 
    ```python
    def upgrade() -> None:
-     op.create_table("ticker", sa.Column("id", ...), sa.Column("symbol", ...))
+     op.create_table("ticker", sa.Column("symbol", ...), sa.Column("name", ...))
 
 
    def downgrade() -> None:
@@ -173,8 +176,10 @@ Once a migration is on `main`, don't edit it. Databases that already ran it won'
 
 Undoing a migration that added a table or column deletes the data in it.
 
-**Who runs them.** Natively, you do. In Compose, `migrate` does on every `docker compose up`. The server and worker never do, because they start together and would both try. For any other command in Compose, run it through `migrate`:
+**Who runs them.** Natively, you do. In Compose, `migrate` does each time you start the whole stack. The server and worker never do, because they start together and would both try. To look at a Compose database, or undo a migration in it, run `current`, `history` or `downgrade` through `migrate`:
 
 ```bash
 docker compose run --rm migrate alembic current
 ```
+
+Write new migrations natively, since the container can't save files to your checkout. After a downgrade, the next full `docker compose up` applies the migration again unless you have switched to code without it.
